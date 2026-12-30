@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#0b0816">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <title>Predictor de velas Pro</title>
+    <link rel="manifest" href="manifest.json">
+    <link rel="icon" type="image/svg+xml" href="icon.svg">
+    <link rel="apple-touch-icon" href="icon.svg">
+    <link rel="stylesheet" href="styles.css?v=2.1.1">
+</head>
+<body>
+<div class="app-shell">
+    <header class="topbar">
+        <div class="brand">
+            <img src="icon.svg" alt="Predictor de velas Pro" class="brand-icon">
+            <div>
+                <div class="brand-title">Predictor de velas Pro <span class="badge-v">v2.1.1</span></div>
+                <div class="brand-sub">
+                    <span class="pulse-ring" id="statusRing"><span class="pulse-dot"></span></span>
+                    <span id="connStatusText">Sin conectar a Twelve Data</span>
+                </div>
+            </div>
+        </div>
+        <div class="timer-pill" id="candleTimer">--:--</div>
+    </header>
+
+    <section class="panel live-header">
+        <div class="live-asset-row">
+            <div>
+                <div class="live-pair" id="livePairName">EUR/USD</div>
+                <div class="live-sub" id="liveClosedInfo">Último cierre real (t): --</div>
+            </div>
+            <div class="live-price-box">
+                <div class="live-price" id="livePrice">-.-----</div>
+                <div class="market-pill otc" id="marketStatusPill">VERIFICANDO</div>
+            </div>
+        </div>
+        <div class="session-controls">
+            <button type="button" id="btnStartAnalysis" class="btn-start">▶ Comenzar análisis</button>
+            <button type="button" id="btnStopAnalysis" class="btn-stop" disabled>⏹ Detener</button>
+            <button type="button" id="btnAlertToggle" class="btn-alert on" title="Alertas de alta confianza">🔔 Alertas: ON</button>
+        </div>
+        <div class="session-note" id="sessionNote">Listo para observar. Al cambiar de activo o temporalidad se aísla y archiva el ciclo previo.</div>
+    </section>
+
+    <section class="panel selector-bar">
+        <div class="select-grid">
+            <div class="field">
+                <label for="pairSelect">Activo (sin duplicados)</label>
+                <select id="pairSelect">
+                    <option value="USD/ARS">USD/ARS</option>
+                    <option value="USD/ZAR">USD/ZAR</option>
+                    <option value="USD/BOB">USD/BOB</option>
+                    <option value="USD/MXN">USD/MXN</option>
+                    <option value="USD/TRY">USD/TRY</option>
+                    <option value="USD/BDT">USD/BDT</option>
+                    <option value="USD/VND">USD/VND</option>
+                    <option value="EUR/USD" selected>EUR/USD</option>
+                </select>
+            </div>
+            <div class="field">
+                <label for="tfSelect">Temporalidad</label>
+                <select id="tfSelect">
+                    <option value="1min">1 min</option>
+                    <option value="5min" selected>5 min</option>
+                    <option value="15min">15 min</option>
+                    <option value="1h">1 hora</option>
+                </select>
+            </div>
+        </div>
+        <div class="regime-strip">
+            <span class="regime-chip" id="regimeBadge">Régimen: --</span>
+            <span class="regime-chip" id="qualityBadge">Calidad: --</span>
+            <span class="regime-chip" id="suggestionBadge">Mejor radar: --</span>
+        </div>
+    </section>
+
+    <section class="panel suggest-switch-banner" id="suggestSwitchBanner" hidden>
+        <div class="suggest-head">
+            <span class="suggest-title">⚡ Mejor oportunidad detectada</span>
+            <span class="suggest-countdown" id="suggestCountdown">15s</span>
+        </div>
+        <div class="suggest-body" id="suggestBody">El radar encontró un activo más apto.</div>
+        <div class="suggest-actions">
+            <button type="button" id="btnConfirmSwitch" class="btn-start" style="min-width:120px;">✓ Cambiar ahora</button>
+            <button type="button" id="btnCancelSwitch" class="btn-stop">✕ Mantener actual</button>
+        </div>
+    </section>
+
+    <main class="triple-candles">
+        <article class="candle-card prev">
+            <div class="c-tag">Vela anterior (t-1)</div>
+            <div class="c-color" id="prevColor">--</div>
+            <div class="c-meta" id="prevOHLC">O: -- • C: --</div>
+        </article>
+        <article class="candle-card cur">
+            <div class="c-tag">En formación (t)</div>
+            <div class="c-color" id="curColor">--</div>
+            <div class="c-meta" id="curDelta">Δ: --</div>
+        </article>
+        <article class="candle-card next">
+            <div class="c-tag">Siguiente (t+1)</div>
+            <div class="c-color" id="nextColor">ESPERAR</div>
+            <div class="c-meta" id="nextIntent">Conf: -- • --</div>
+        </article>
+    </main>
+
+    <section class="panel chart-panel">
+        <div class="panel-head">
+            <span>🕯️ Estructura y velas (histórico 120)</span>
+            <span id="chartMeta">Sin datos</span>
+        </div>
+        <div class="chart-wrap">
+            <canvas id="candlesCanvas" width="480" height="210"></canvas>
+        </div>
+        <div class="engine-reason" id="engineReason">Motor Auto-AI Quant en espera. Sin ajustes manuales de RSI ni pesos.</div>
+    </section>
+
+    <section class="panel radar-panel">
+        <div class="panel-head">
+            <span>📡 Radar Rotativo (Chile / OTC)</span>
+            <div class="head-actions">
+                <span class="quota-pill" id="quotaPill">0/8 req/min</span>
+                <button type="button" id="btnScanNow" class="btn-mini">↻ Siguiente</button>
+            </div>
+        </div>
+        <div class="radar-list" id="radarList">
+            <div class="brand-sub">Conecta Twelve Data para puntuar activos y temporalidades sin saturar la API.</div>
+        </div>
+    </section>
+
+    <section class="panel metrics-grid" aria-label="Estadísticas reales de predicción">
+        <div class="metric-box"><span class="m-lbl">Acierto</span><span class="m-val ok" id="statWins">0</span></div>
+        <div class="metric-box"><span class="m-lbl">Fallo</span><span class="m-val err" id="statLosses">0</span></div>
+        <div class="metric-box"><span class="m-lbl">Doji</span><span class="m-val doji" id="statDoji">0</span></div>
+        <div class="metric-box"><span class="m-lbl">% Acierto</span><span class="m-val" id="statWinrate">0%</span></div>
+    </section>
+
+    <section class="panel perf-panel">
+        <div class="panel-head">
+            <span>📊 Rendimiento por activo</span>
+            <span id="bestAssetTag">Mejor: --</span>
+        </div>
+        <div class="perf-list" id="perfList"><div class="brand-sub">Sin cierres evaluados aún.</div></div>
+    </section>
+
+    <section class="panel history-panel">
+        <div class="panel-head">
+            <span>Historial de cierres evaluados</span>
+            <div class="head-actions">
+                <span id="histCount">0 registros</span>
+                <button type="button" id="btnClearHistory" class="btn-mini">Limpiar</button>
+            </div>
+        </div>
+        <div class="hist-list" id="histList"><div class="brand-sub">Sin evaluaciones registradas.</div></div>
+    </section>
+
+    <section class="panel cycles-panel">
+        <div class="panel-head">
+            <span>🗂️ Ciclos anteriores aislados</span>
+            <span id="cyclesCount">0 ciclos</span>
+        </div>
+        <div class="hist-list" id="cyclesList"><div class="brand-sub">Al cambiar de activo o temporalidad se guarda aquí el resumen aislado del ciclo.</div></div>
+    </section>
+
+    <details class="api-details">
+        <summary class="api-summary">🔑 Conexión API Key (Twelve Data)</summary>
+        <section class="panel api-panel">
+            <div class="api-row">
+                <input type="password" id="apiKeyInput" class="api-input" placeholder="Pega tu API Key de Twelve Data" autocomplete="off">
+                <button type="button" id="btnConnect" class="btn-connect">Conectar</button>
+                <button type="button" id="btnClearKey" class="btn-danger">Borrar</button>
+            </div>
+            <div class="conn-banner" id="connBanner">Ingresa tu API Key de Twelve Data para activar datos reales y escáner rotativo (máx. 8 req/min).</div>
+        </section>
+    </details>
+
+    <section class="panel install-panel">
+        <div class="install-head">
+            <span class="install-title">📲 Instalar y verificar versión</span>
+            <span class="install-sub" id="installStatus">PWA Android</span>
+        </div>
+        <div class="install-actions">
+            <button type="button" id="btnInstallApp" class="btn-install">Instalar App</button>
+            <button type="button" id="btnCheckUpdate" class="btn-mini">↻ Verificar</button>
+            <button type="button" id="btnPurgeCache" class="btn-mini">🧹 Limpiar caché</button>
+        </div>
+        <div class="version-text" id="versionStatusText">Versión instalada: v2.1.1</div>
+        <div class="install-tip" id="installTip" hidden>Abre el menú ⋮ de Chrome → Instalar aplicación.</div>
+    </section>
+
+    <footer class="app-credits">
+        <strong>Predictor de velas Pro v2.1.1</strong> • Motor Auto-AI Quant autónomo • Horario Chile/OTC
+    </footer>
+</div>
+<script src="app.js?v=2.1.1"></script>
+</body>
+</html>
