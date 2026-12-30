@@ -1,7 +1,7 @@
 {
   "name": "Predictor de velas Pro",
   "short_name": "Predictor Pro",
-  "description": "Versión lúdica y visual con carrusel animado de velas, sonidos arcade de acierto/fallo/doji, 20 pares Forex (incluyendo USD/CLP) y reinicio limpio al cambiar de activo.",
+  "description": "Modo Arcade Dinámico v2.5.0: sonidos arcade (WIN/LOSS/DOJI), voz You win!, personajes en vivo y reinicio limpio.",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#0f172a",

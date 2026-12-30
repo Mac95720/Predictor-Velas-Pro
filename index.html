@@ -11,7 +11,7 @@
     <link rel="manifest" href="manifest.json">
     <link rel="icon" type="image/svg+xml" href="icon.svg">
     <link rel="apple-touch-icon" href="icon.svg">
-    <link rel="stylesheet" href="styles.css?v=2.3.0">
+    <link rel="stylesheet" href="styles.css?v=2.4.0">
 </head>
 <body>
 <div class="bg-orbs" aria-hidden="true">
@@ -25,7 +25,7 @@
         <div class="brand">
             <img src="icon.svg" alt="Predictor de velas Pro" class="brand-icon">
             <div>
-                <div class="brand-title">Predictor Pro <span class="badge-v">v2.3</span></div>
+                <div class="brand-title">Predictor Pro <span class="badge-v">v2.5</span></div>
                 <div class="brand-sub">
                     <span class="pulse-ring" id="statusRing"><span class="pulse-dot"></span></span>
                     <span id="connStatusText">Listo para jugar</span>
@@ -35,13 +35,22 @@
         <div class="timer-pill" id="candleTimer">--:--</div>
     </header>
 
-    <!-- 1. Escenario lúdico de velas con efecto carrusel al cerrar -->
+    <!-- Selector rápido de figura/personaje -->
+    <div class="skin-switcher" role="group" aria-label="Estilo de figuras">
+        <button type="button" class="skin-btn active" data-skin="candles">🕯️ Velas</button>
+        <button type="button" class="skin-btn" data-skin="rockets">🚀 Cohetes</button>
+        <button type="button" class="skin-btn" data-skin="coins">🪙 Monedas</button>
+        <button type="button" class="skin-btn" data-skin="mascots">👾 Mascotas</button>
+    </div>
+
+    <!-- 1. Escenario lúdico de velas/figuras con efecto carrusel al cerrar -->
     <main class="triple-candles" id="tripleCandlesStage">
         <article class="candle-card prev" id="cardPrev">
             <div class="c-tag">⏪ Pasada</div>
-            <div class="mini-candle-stage">
+            <div class="mini-candle-stage" id="prevStage">
                 <div class="mini-candle-wick" id="prevWick" style="height: 38px; top: 7px;"></div>
                 <div class="mini-candle-body" id="prevBody" style="height: 20px; top: 16px;"></div>
+                <div class="figure-glyph" id="prevGlyph" aria-hidden="true">🕯️</div>
             </div>
             <div class="c-color" id="prevColor">--</div>
             <div class="c-meta" id="prevOHLC">O:-- C:--</div>
@@ -49,9 +58,10 @@
 
         <article class="candle-card cur" id="cardCur">
             <div class="c-tag">⚡ Ahora</div>
-            <div class="mini-candle-stage forming">
+            <div class="mini-candle-stage forming" id="curStage">
                 <div class="mini-candle-wick" id="curWick" style="height: 40px; top: 6px;"></div>
                 <div class="mini-candle-body pulse-bar" id="curBody" style="height: 22px; top: 15px;"></div>
+                <div class="figure-glyph live-glyph" id="curGlyph" aria-hidden="true">⚡</div>
             </div>
             <div class="c-color" id="curColor">--</div>
             <div class="c-meta" id="curDelta">Δ: --</div>
@@ -62,19 +72,18 @@
 
         <article class="candle-card next" id="cardNext">
             <div class="c-tag">🎯 Próxima</div>
-            <div class="mini-candle-stage">
+            <div class="mini-candle-stage" id="nextStage">
                 <div class="mini-candle-wick dashed" id="nextWick" style="height: 36px; top: 8px;"></div>
                 <div class="mini-candle-body dashed" id="nextBody" style="height: 22px; top: 15px;"></div>
+                <div class="figure-glyph" id="nextGlyph" aria-hidden="true">🎯</div>
             </div>
             <div class="c-color" id="nextColor">ESPERAR</div>
             <div class="c-meta" id="nextIntent">--%</div>
         </article>
     </main>
 
-    <!-- Toast lúdico breve cuando acierta / falla / cambia vela -->
     <div class="game-toast" id="gameToast" hidden>🎉 ¡Acierto!</div>
 
-    <!-- 2. Panel de juego / Comenzar análisis -->
     <section class="panel live-header">
         <div class="live-asset-row">
             <div>
@@ -90,11 +99,11 @@
             <button type="button" id="btnStartAnalysis" class="btn-start">▶ Comenzar</button>
             <button type="button" id="btnStopAnalysis" class="btn-stop" disabled>⏹ Parar</button>
             <button type="button" id="btnAlertToggle" class="btn-alert on" title="Sonidos arcade">🔊 Sonido: ON</button>
+            <button type="button" id="btnTestArcade" class="btn-alert" title="Probar sonidos arcade">🕹️ Test</button>
         </div>
         <div class="session-note" id="sessionNote">Pulsa Comenzar. Si cambias de activo, la vela pendiente se cancela y reinicia limpio.</div>
     </section>
 
-    <!-- 3. Marcador de estadísticas (estilo juego) -->
     <section class="panel metrics-grid" aria-label="Marcador de resultados">
         <div class="metric-box win"><span class="m-lbl">🎉 Aciertos</span><span class="m-val ok" id="statWins">0</span></div>
         <div class="metric-box loss"><span class="m-lbl">😅 Fallos</span><span class="m-val err" id="statLosses">0</span></div>
@@ -102,7 +111,6 @@
         <div class="metric-box rate"><span class="m-lbl">🏆 Precisión</span><span class="m-val" id="statWinrate">0%</span></div>
     </section>
 
-    <!-- 4. Barra compacta y NO invasiva de sugerencia manual (cada 1 min, sin cuenta regresiva) -->
     <section class="suggest-pill-bar" id="suggestSwitchBanner" hidden>
         <div class="suggest-pill-text" id="suggestBody">⚡ Sugerencia: --</div>
         <div class="suggest-pill-actions">
@@ -111,7 +119,6 @@
         </div>
     </section>
 
-    <!-- 5. Selector de activo Forex (20 pares) y temporalidad -->
     <section class="panel selector-bar">
         <div class="select-grid">
             <div class="field">
@@ -160,7 +167,6 @@
         </div>
     </section>
 
-    <!-- 6. Gráfico limpio de velas -->
     <section class="panel chart-panel">
         <div class="panel-head">
             <span>🕯️ Velas en vivo</span>
@@ -172,7 +178,6 @@
         <div class="engine-reason" id="engineReason">Esperando datos para leer el ritmo del mercado...</div>
     </section>
 
-    <!-- 7. Radar rotativo -->
     <details class="api-details" open>
         <summary class="api-summary">📡 Radar de activos (Chile / OTC) <span class="quota-pill inline-q" id="quotaPill">0/8 req/min</span></summary>
         <section class="panel api-panel">
@@ -186,7 +191,6 @@
         </section>
     </details>
 
-    <!-- 8. Historial y ciclos (plegable para no recargar la vista) -->
     <details class="api-details">
         <summary class="api-summary">📊 Historial y rendimiento (<span id="histCount">0</span>)</summary>
         <section class="panel api-panel">
@@ -208,7 +212,6 @@
         </section>
     </details>
 
-    <!-- 9. API Key -->
     <details class="api-details">
         <summary class="api-summary">🔑 Conexión API Key (Twelve Data)</summary>
         <section class="panel api-panel">
@@ -221,24 +224,23 @@
         </section>
     </details>
 
-    <!-- 10. Instalar y versión -->
     <details class="api-details">
-        <summary class="api-summary">📲 App Android y caché (v2.3.0)</summary>
+        <summary class="api-summary">📲 App Android y caché (v2.5.0)</summary>
         <section class="panel api-panel">
             <div class="install-actions">
                 <button type="button" id="btnInstallApp" class="btn-install">Instalar App</button>
                 <button type="button" id="btnCheckUpdate" class="btn-mini">↻ Verificar</button>
                 <button type="button" id="btnPurgeCache" class="btn-mini">🧹 Limpiar caché</button>
             </div>
-            <div class="version-text" id="versionStatusText">Versión instalada: v2.3.0</div>
+            <div class="version-text" id="versionStatusText">Versión instalada: v2.5.0</div>
             <div class="install-tip" id="installTip" hidden>Abre el menú ⋮ de Chrome → Instalar aplicación.</div>
         </section>
     </details>
 
     <footer class="app-credits">
-        <strong>Predictor de velas Pro v2.3.0</strong> • Modo Lúdico Arcade
+        <strong>Predictor de velas Pro v2.5.0</strong> • Modo Arcade Dinámico
     </footer>
 </div>
-<script src="app.js?v=2.3.0"></script>
+<script src="app.js?v=2.4.0"></script>
 </body>
 </html>
