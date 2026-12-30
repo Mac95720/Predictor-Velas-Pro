@@ -1,7 +1,11 @@
-# Predictor de velas Pro (v2.2.0 — Android PWA)
+# Predictor de velas Pro (v2.3.0 — Modo Lúdico Arcade)
 
-## Novedades de la v2.2.0
-* **Sugerencia manual y compacta (cada 1 minuto, sin cuenta regresiva):** se reemplazó el banner invasivo por una barra delgada (`suggest-pill-bar`) que **no tapa** el panel ni cambia sola; solo aparece una vez por minuto con botones **Cambiar** / **✕**.
-* **Velas visuales en tiempo real (arriba del botón Comenzar):** las tarjetas **Anterior (t-1)**, **En formación (t)** y **Siguiente (t+1)** ahora muestran mini-velas con mecha y cuerpo proporcionales, más una barra de progreso en vivo para la vela actual.
-* **Estadísticas reales corregidas (justo debajo de Comenzar):** `evaluateTradesFromCandles()` ahora busca el índice exacto de `refTime` dentro del histórico recibido y evalúa automáticamente la siguiente vela cerrada (`refIdx + 1`) contra `refClose`, registrando **Acierto**, **Fallo** y **Doji** de forma confiable.
-* **Mantiene v2.1.1:** radar rotativo respetando cuota de Twelve Data (`≤ 8 req/min`), archivo de ciclos aislados, horario Chile/OTC y el nuevo `icon.svg`.
+## Novedades de la v2.3.0
+* **Diseño lúdico y colorido:** paleta vibrante (`#0f172a` → `#1e1b4b` → `#0c4a6e`) con orbes luminosos suaves, tarjetas glassmorphism redondeadas y secciones secundarias plegables para que la vista principal sea mucho más limpia y fácil de leer.
+* **Carrusel animado de velas:** al cerrarse cada vela, las tres tarjetas (**Pasada**, **Ahora**, **Próxima**) se deslizan con efecto de cinta/carrusel y la tarjeta **Próxima** hace un rebote divertido.
+* **Sonidos arcade diferenciados:**
+  * Acierto: acorde alegre ascendente (C5–E5–G5) + vibración corta.
+  * Fallo: tono suave descendente.
+  * Doji: doble toque neutro.
+  * Cambio de vela: efecto *pop/shift*.
+* **Cambio de activo limpio:** al cambiar de activo o temporalidad (manual o desde la sugerencia), la app ejecuta `purgePendingTrades()`, dejando sin efecto la predicción que estaba en formación y sacándola de la estadística para recomenzar con un análisis completamente limpio.

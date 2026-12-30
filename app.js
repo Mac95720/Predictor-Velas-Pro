@@ -1,4 +1,4 @@
-const APP_VERSION = 'v2.2.0';
+const APP_VERSION = 'v2.3.0';
 const KEY_TD = 'pvp_td_key_v2';
 const KEY_PAIR = 'pvp_pair_v2';
 const KEY_TF = 'pvp_tf_v2';
@@ -6,28 +6,46 @@ const KEY_TRADES = 'pvp_trades_v2';
 const KEY_CYCLES = 'pvp_cycles_v2';
 const KEY_ALERTS = 'pvp_alerts_v2';
 
-// Límite seguro para plan gratuito de Twelve Data (8 req/min)
 const MAX_REQ_PER_MIN = 8;
 let apiRequestTimestamps = [];
 
-// Sugerencia manual: actualizar como máximo cada 60 segundos (1 min)
+// Sugerencia manual cada 1 minuto sin cuenta regresiva
 const SUGGEST_COOLDOWN_MS = 60000;
 let lastSuggestUpdateAt = 0;
 
 const WATCHLIST = [
-    'USD/ARS', 'USD/ZAR', 'USD/BOB', 'USD/MXN',
-    'USD/TRY', 'USD/BDT', 'USD/VND', 'EUR/USD'
+    'EUR/USD', 'GBP/USD', 'USD/JPY', 'USD/CHF', 'USD/CAD', 'AUD/USD', 'NZD/USD',
+    'EUR/JPY', 'GBP/JPY',
+    'USD/CLP', 'USD/BRL', 'USD/MXN', 'USD/COP', 'USD/PEN',
+    'USD/ARS', 'USD/BOB', 'USD/ZAR', 'USD/TRY', 'USD/BDT', 'USD/VND'
+];
+
+const RADAR_PRIORITY_PAIRS = [
+    'EUR/USD', 'GBP/USD', 'USD/JPY', 'USD/CLP',
+    'USD/MXN', 'USD/BRL', 'USD/ZAR', 'USD/ARS'
 ];
 
 const TIMEFRAMES = ['1min', '5min', '15min', '1h'];
 
 const PAIR_MARKET_META = {
     'EUR/USD': { label: 'FX Global', localBankStart: 0, localBankEnd: 24, alwaysFx: true },
+    'GBP/USD': { label: 'FX Global', localBankStart: 0, localBankEnd: 24, alwaysFx: true },
+    'USD/JPY': { label: 'FX Global', localBankStart: 0, localBankEnd: 24, alwaysFx: true },
+    'USD/CHF': { label: 'FX Global', localBankStart: 0, localBankEnd: 24, alwaysFx: true },
+    'USD/CAD': { label: 'FX Global', localBankStart: 0, localBankEnd: 24, alwaysFx: true },
+    'AUD/USD': { label: 'FX Global', localBankStart: 0, localBankEnd: 24, alwaysFx: true },
+    'NZD/USD': { label: 'FX Global', localBankStart: 0, localBankEnd: 24, alwaysFx: true },
+    'EUR/JPY': { label: 'FX Global', localBankStart: 0, localBankEnd: 24, alwaysFx: true },
+    'GBP/JPY': { label: 'FX Global', localBankStart: 0, localBankEnd: 24, alwaysFx: true },
+    'USD/CLP': { label: 'Chile', localBankStart: 8, localBankEnd: 14, alwaysFx: false },
+    'USD/BRL': { label: 'Brasil', localBankStart: 9, localBankEnd: 17, alwaysFx: false },
     'USD/MXN': { label: 'México', localBankStart: 10, localBankEnd: 17, alwaysFx: false },
-    'USD/ZAR': { label: 'Sudáfrica', localBankStart: 4, localBankEnd: 12, alwaysFx: false },
-    'USD/TRY': { label: 'Turquía', localBankStart: 4, localBankEnd: 11, alwaysFx: false },
+    'USD/COP': { label: 'Colombia', localBankStart: 10, localBankEnd: 15, alwaysFx: false },
+    'USD/PEN': { label: 'Perú', localBankStart: 11, localBankEnd: 15, alwaysFx: false },
     'USD/ARS': { label: 'Argentina', localBankStart: 10, localBankEnd: 15, alwaysFx: false },
     'USD/BOB': { label: 'Bolivia', localBankStart: 9, localBankEnd: 16, alwaysFx: false },
+    'USD/ZAR': { label: 'Sudáfrica', localBankStart: 4, localBankEnd: 12, alwaysFx: false },
+    'USD/TRY': { label: 'Turquía', localBankStart: 4, localBankEnd: 11, alwaysFx: false },
     'USD/BDT': { label: 'Bangladesh', localBankStart: 22, localBankEnd: 5, alwaysFx: false },
     'USD/VND': { label: 'Vietnam', localBankStart: 21, localBankEnd: 4, alwaysFx: false }
 };
@@ -35,11 +53,11 @@ const PAIR_MARKET_META = {
 let running = false;
 let sessionId = 0;
 let activeCycleStartedAt = null;
+let lastSeenCandleTime = null;
 let pollTimer = null;
 let radarTimer = null;
 let clockTimer = null;
-let confirmTimer = null;
-let nextConfirmTimer = null;
+let toastTimer = null;
 let deferredInstallPrompt = null;
 let audioCtx = null;
 let suggestedSwitchTarget = null;
@@ -48,6 +66,84 @@ const radarCache = {};
 
 function tfSeconds(tf) {
     return ({ '1min': 60, '5min': 300, '15min': 900, '1h': 3600 })[tf] || 300;
+}
+
+function formatPrice(pair, val) {
+    if (!Number.isFinite(val)) return '-.-----';
+    if (pair.endsWith('/JPY') || pair === 'USD/CLP' || pair === 'USD/COP' || pair === 'USD/ARS' || pair === 'USD/VND' || pair === 'USD/BDT') {
+        return val.toFixed(2);
+    }
+    return val < 20 ? val.toFixed(5) : val.toFixed(3);
+}
+
+// === Motor de sonidos lúdicos (Web Audio API) ===
+function getAudioCtx() {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    if (!audioCtx) audioCtx = new AC();
+    if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+    return audioCtx;
+}
+
+function playTone(freq, startOffset, duration, type = 'sine', volume = 0.09) {
+    const ctx = getAudioCtx();
+    if (!ctx) return;
+    const t = ctx.currentTime + startOffset;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(volume, t + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + duration + 0.02);
+}
+
+function playGameSound(kind) {
+    if (!loadAlertsEnabled()) return;
+    try {
+        if (kind === 'WIN') {
+            // Acorde alegre ascendente (tipo moneda / victoria arcade)
+            playTone(523.25, 0.00, 0.14, 'triangle', 0.11); // C5
+            playTone(659.25, 0.09, 0.14, 'triangle', 0.11); // E5
+            playTone(783.99, 0.18, 0.24, 'triangle', 0.12); // G5
+            if (navigator.vibrate) navigator.vibrate([45, 30, 60]);
+        } else if (kind === 'LOSS') {
+            // Tono descendente suave (fallo)
+            playTone(349.23, 0.00, 0.16, 'sawtooth', 0.06); // F4
+            playTone(261.63, 0.14, 0.26, 'sawtooth', 0.06); // C4
+            if (navigator.vibrate) navigator.vibrate(110);
+        } else if (kind === 'DOJI') {
+            // Doble toque neutro
+            playTone(440, 0.00, 0.10, 'sine', 0.07);
+            playTone(440, 0.12, 0.10, 'sine', 0.07);
+        } else if (kind === 'SHIFT') {
+            // Efecto suave "whoosh/pop" al cerrar y moverse las velas
+            playTone(480, 0.00, 0.08, 'sine', 0.06);
+            playTone(620, 0.06, 0.10, 'sine', 0.06);
+        }
+    } catch (e) {}
+}
+
+function showGameToast(text, cls = 'info') {
+    const el = document.getElementById('gameToast');
+    if (!el) return;
+    el.textContent = text;
+    el.className = `game-toast ${cls}`;
+    el.hidden = false;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.hidden = true; }, 3200);
+}
+
+function triggerCarouselAnimation() {
+    const stage = document.getElementById('tripleCandlesStage');
+    if (!stage) return;
+    stage.classList.remove('shift-anim');
+    void stage.offsetWidth; // fuerza reflow para reiniciar animación
+    stage.classList.add('shift-anim');
 }
 
 function pruneApiWindow() {
@@ -107,26 +203,40 @@ function saveCycles(list) { try { localStorage.setItem(KEY_CYCLES, JSON.stringif
 function loadAlertsEnabled() { try { return localStorage.getItem(KEY_ALERTS) !== '0'; } catch (e) { return true; } }
 function saveAlertsEnabled(v) { try { localStorage.setItem(KEY_ALERTS, v ? '1' : '0'); } catch (e) {} }
 
+// === Dejar SIN EFECTO y sacar de la estadística cualquier vela PENDIENTE al cambiar de activo/temporalidad ===
+function purgePendingTrades() {
+    const trades = loadTrades();
+    const cleaned = trades.filter(t => t.status !== 'PENDIENTE');
+    if (cleaned.length !== trades.length) {
+        saveTrades(cleaned);
+        renderStatsAndPerf();
+    }
+}
+
 function archiveCurrentCycle(reason) {
     if (!activeCycleStartedAt) return;
+    // Primero eliminamos pendientes para que NO contaminen la estadística
+    purgePendingTrades();
+
     const pair = document.getElementById('pairSelect').value;
     const tf = document.getElementById('tfSelect').value;
     const cycleTrades = loadTrades().filter(t => t.cycleId === sessionId);
-    let wins = 0, losses = 0, doji = 0, pending = 0;
+    let wins = 0, losses = 0, doji = 0;
     cycleTrades.forEach(t => {
         if (t.status === 'ACIERTO') wins++;
         else if (t.status === 'FALLO') losses++;
         else if (t.status === 'DOJI') doji++;
-        else pending++;
     });
-    const cycles = loadCycles();
-    cycles.unshift({
-        cycleId: sessionId, pair, tf, wins, losses, doji, pending,
-        startedAt: activeCycleStartedAt,
-        endedAt: new Date().toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour12: false }),
-        reason
-    });
-    saveCycles(cycles);
+    if (wins + losses + doji > 0) {
+        const cycles = loadCycles();
+        cycles.unshift({
+            cycleId: sessionId, pair, tf, wins, losses, doji,
+            startedAt: activeCycleStartedAt,
+            endedAt: new Date().toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour12: false }),
+            reason
+        });
+        saveCycles(cycles);
+    }
     activeCycleStartedAt = null;
     renderCycles();
 }
@@ -138,7 +248,7 @@ function renderCycles() {
     if (countEl) countEl.textContent = `${cycles.length} ciclos`;
     if (!listEl) return;
     if (!cycles.length) {
-        listEl.innerHTML = '<div class="brand-sub">Al cambiar de activo o temporalidad se guarda aquí el resumen aislado del ciclo.</div>';
+        listEl.innerHTML = '<div class="brand-sub">Sin ciclos archivados aún.</div>';
         return;
     }
     listEl.innerHTML = cycles.slice(0, 15).map(c => {
@@ -146,26 +256,6 @@ function renderCycles() {
         const wr = tot > 0 ? Math.round((c.wins / tot) * 100) : 0;
         return `<div class="hist-item"><span><strong>#${c.cycleId} ${c.pair} (${c.tf})</strong> • ${c.wins}A/${c.losses}F/${c.doji}D (${wr}%)</span><span>${c.endedAt}</span></div>`;
     }).join('');
-}
-
-function playDiscreteAlert(color) {
-    if (!loadAlertsEnabled()) return;
-    try {
-        const AC = window.AudioContext || window.webkitAudioContext;
-        if (!AC) return;
-        if (!audioCtx) audioCtx = new AC();
-        if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
-        const osc = audioCtx.createOscillator();
-        const gain = audioCtx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(color === 'VERDE' ? 740 : 420, audioCtx.currentTime);
-        gain.gain.setValueAtTime(0.001, audioCtx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.08, audioCtx.currentTime + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.16);
-        osc.connect(gain); gain.connect(audioCtx.destination);
-        osc.start(); osc.stop(audioCtx.currentTime + 0.18);
-    } catch (e) {}
-    if (navigator.vibrate) { try { navigator.vibrate(60); } catch (e) {} }
 }
 
 function setConnStatus(ok, text) {
@@ -241,10 +331,10 @@ function runAutonomousEngine(candles, tf) {
     const spreadPct = Math.abs(emaFast - emaSlow) / Math.max(1e-9, last.close) * 100;
     const atrPct = (atr / Math.max(1e-9, last.close)) * 100;
 
-    let regime = 'Rango lateral';
-    if (atrPct > 0.16) regime = 'Alta volatilidad';
-    else if (spreadPct > 0.08 && emaFast > emaMid && emaMid > emaSlow) regime = 'Tendencia alcista';
-    else if (spreadPct > 0.08 && emaFast < emaMid && emaMid < emaSlow) regime = 'Tendencia bajista';
+    let regime = 'Lateral';
+    if (atrPct > 0.16) regime = 'Movido';
+    else if (spreadPct > 0.08 && emaFast > emaMid && emaMid > emaSlow) regime = 'Alcista';
+    else if (spreadPct > 0.08 && emaFast < emaMid && emaMid < emaSlow) regime = 'Bajista';
 
     const tail = candles.slice(-12);
     const dojiCount = tail.filter(c => classifyCandleColor(c) === 'DOJI').length;
@@ -253,11 +343,11 @@ function runAutonomousEngine(candles, tf) {
     let score = 0;
     const reasons = [];
 
-    if (emaFast > emaMid && emaMid > emaSlow) { score += 24; reasons.push('EMA 9/21/50 alcistas'); }
-    else if (emaFast < emaMid && emaMid < emaSlow) { score -= 24; reasons.push('EMA 9/21/50 bajistas'); }
+    if (emaFast > emaMid && emaMid > emaSlow) { score += 24; reasons.push('EMAs subiendo'); }
+    else if (emaFast < emaMid && emaMid < emaSlow) { score -= 24; reasons.push('EMAs bajando'); }
 
-    if (rsi <= 30) { score += 18; reasons.push(`RSI ${rsi.toFixed(1)} sobreventa`); }
-    else if (rsi >= 70) { score -= 18; reasons.push(`RSI ${rsi.toFixed(1)} sobrecompra`); }
+    if (rsi <= 30) { score += 18; reasons.push(`RSI bajo (${rsi.toFixed(0)})`); }
+    else if (rsi >= 70) { score -= 18; reasons.push(`RSI alto (${rsi.toFixed(0)})`); }
     else if (rsi > 55) score += 7;
     else if (rsi < 45) score -= 7;
 
@@ -271,16 +361,16 @@ function runAutonomousEngine(candles, tf) {
 
     let intent = 'Continuidad';
     if (pos >= 0.90 && upperWick > lowerWick * 1.4) {
-        score -= 22; intent = 'Rechazo en resistencia'; reasons.push('Mecha superior en techo');
+        score -= 22; intent = 'Rebote arriba'; reasons.push('Techo con mecha');
     } else if (pos <= 0.10 && lowerWick > upperWick * 1.4) {
-        score += 22; intent = 'Rechazo en soporte'; reasons.push('Mecha inferior en piso');
+        score += 22; intent = 'Rebote abajo'; reasons.push('Piso con mecha');
     } else {
         const lastColor = classifyCandleColor(last);
         const prevColor = classifyCandleColor(prev);
-        if (lastColor === 'VERDE' && prevColor === 'VERDE') { score += 14; intent = 'Continuidad alcista'; }
-        else if (lastColor === 'ROJA' && prevColor === 'ROJA') { score -= 14; intent = 'Continuidad bajista'; }
-        else if (lowerWick > range * 0.42) { score += 12; intent = 'Rechazo comprador'; }
-        else if (upperWick > range * 0.42) { score -= 12; intent = 'Rechazo vendedor'; }
+        if (lastColor === 'VERDE' && prevColor === 'VERDE') { score += 14; intent = 'Impulso verde'; }
+        else if (lastColor === 'ROJA' && prevColor === 'ROJA') { score -= 14; intent = 'Impulso rojo'; }
+        else if (lowerWick > range * 0.42) { score += 12; intent = 'Compra fuerte'; }
+        else if (upperWick > range * 0.42) { score -= 12; intent = 'Venta fuerte'; }
     }
 
     const tfFactor = ({ '1min': 0.92, '5min': 1.0, '15min': 1.06, '1h': 1.1 })[tf] || 1.0;
@@ -288,18 +378,18 @@ function runAutonomousEngine(candles, tf) {
 
     let nextColor = 'ESPERAR';
     if (dirtyMarket) {
-        nextColor = 'ESPERAR'; intent = 'Mercado sucio / Dojis'; reasons.push(`${dojiCount} Dojis en 12 velas`);
+        nextColor = 'ESPERAR'; intent = 'Muchos Dojis'; reasons.push(`${dojiCount} Dojis`);
     } else if (score >= 16) nextColor = 'VERDE';
     else if (score <= -16) nextColor = 'ROJA';
-    else { nextColor = 'ESPERAR'; intent = 'Compresión / Pausa'; }
+    else { nextColor = 'ESPERAR'; intent = 'Pausa'; }
 
-    const quality = dirtyMarket ? 'Riesgo alto' : (rawConf >= 72 ? 'Alta' : 'Moderada');
-    const scoreAttractive = (dirtyMarket ? 0 : rawConf) + (regime.includes('Tendencia') ? 14 : 0) + (intent.includes('Rechazo') ? 8 : 0);
+    const quality = dirtyMarket ? 'Riesgo' : (rawConf >= 72 ? 'Alta' : 'Media');
+    const scoreAttractive = (dirtyMarket ? 0 : rawConf) + (regime === 'Alcista' || regime === 'Bajista' ? 14 : 0) + (intent.includes('Rebote') ? 8 : 0);
 
     return {
         nextColor, intent, confidence: rawConf, regime, quality,
         attractiveScore: scoreAttractive,
-        reason: reasons.slice(0, 3).join(' • ') || 'Lectura equilibrada'
+        reason: reasons.slice(0, 3).join(' • ') || 'Ritmo parejo'
     };
 }
 
@@ -328,52 +418,53 @@ function drawChart(candles, pair, tf) {
     const ctx = canvas.getContext('2d');
     const w = canvas.width, h = canvas.height;
     ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = '#090614';
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
     ctx.fillRect(0, 0, w, h);
 
     if (!Array.isArray(candles) || candles.length < 3) {
-        ctx.fillStyle = '#b4a7d6';
+        ctx.fillStyle = '#cbd5e1';
         ctx.font = '13px sans-serif';
-        ctx.fillText('Conecta Twelve Data y pulsa Comenzar análisis', 14, h / 2);
+        ctx.fillText('Conecta Twelve Data y pulsa Comenzar', 16, h / 2);
         if (meta) meta.textContent = 'Sin datos';
         return;
     }
 
-    const view = candles.slice(-40);
+    const view = candles.slice(-36);
     let minP = Infinity, maxP = -Infinity;
     view.forEach(c => { if (c.low < minP) minP = c.low; if (c.high > maxP) maxP = c.high; });
     const span = Math.max(1e-9, maxP - minP);
     const padY = 16, plotH = h - padY * 2;
     const toY = p => padY + (1 - (p - minP) / span) * plotH;
 
-    const plotW = w - 62;
+    const plotW = w - 24;
     const step = plotW / view.length;
-    const bodyW = Math.max(3, step * 0.62);
+    const bodyW = Math.max(4, step * 0.64);
 
     view.forEach((c, i) => {
-        const x = 8 + i * step + step / 2;
+        const x = 12 + i * step + step / 2;
         const col = classifyCandleColor(c);
-        const color = col === 'VERDE' ? '#2dd4bf' : (col === 'ROJA' ? '#fb7185' : '#fbbf24');
-        ctx.strokeStyle = color; ctx.lineWidth = 1.3;
+        const color = col === 'VERDE' ? '#4ade80' : (col === 'ROJA' ? '#fb7185' : '#fbbf24');
+        ctx.strokeStyle = color; ctx.lineWidth = 1.6;
         ctx.beginPath(); ctx.moveTo(x, toY(c.high)); ctx.lineTo(x, toY(c.low)); ctx.stroke();
         const top = Math.min(toY(c.open), toY(c.close));
-        const height = Math.max(2, Math.abs(toY(c.close) - toY(c.open)));
+        const height = Math.max(3, Math.abs(toY(c.close) - toY(c.open)));
         ctx.fillStyle = color;
-        ctx.fillRect(x - bodyW / 2, top, bodyW, height);
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(x - bodyW / 2, top, bodyW, height, 3);
+        else ctx.rect(x - bodyW / 2, top, bodyW, height);
+        ctx.fill();
     });
 
     const last = view[view.length - 1];
-    const dec = last.close < 10 ? 5 : 2;
-    if (meta) meta.textContent = `${pair} • ${tf} • ${last.close.toFixed(dec)}`;
+    if (meta) meta.textContent = `${pair} • ${tf} • ${formatPrice(pair, last.close)}`;
 }
 
-// Dibuja la proporción real del cuerpo y mecha dentro del mini-recuadro visual
 function applyMiniCandleVisual(bodyId, wickId, candle) {
     const bodyEl = document.getElementById(bodyId);
     const wickEl = document.getElementById(wickId);
     if (!bodyEl || !wickEl || !candle) return;
     const range = Math.max(1e-9, candle.high - candle.low);
-    const stageH = 42; // px útiles dentro del recuadro de 52px
+    const stageH = 44;
     const padTop = 5;
 
     const bodyTopPrice = Math.max(candle.open, candle.close);
@@ -383,7 +474,7 @@ function applyMiniCandleVisual(bodyId, wickId, candle) {
     const wickH = stageH;
     const bodyTopPx = padTop + ((candle.high - bodyTopPrice) / range) * stageH;
     const rawBodyH = ((bodyTopPrice - bodyBotPrice) / range) * stageH;
-    const bodyH = Math.max(4, Math.min(stageH, rawBodyH));
+    const bodyH = Math.max(5, Math.min(stageH, rawBodyH));
 
     wickEl.style.top = `${wickTopPx.toFixed(1)}px`;
     wickEl.style.height = `${wickH.toFixed(1)}px`;
@@ -391,10 +482,9 @@ function applyMiniCandleVisual(bodyId, wickId, candle) {
     bodyEl.style.height = `${bodyH.toFixed(1)}px`;
 }
 
-function updateTripleCards(candles, pred) {
+function updateTripleCards(candles, pred, pair) {
     const prev = candles[candles.length - 2] || candles[candles.length - 1];
     const cur = candles[candles.length - 1];
-    const dec = cur.close < 10 ? 5 : 2;
 
     const prevCol = classifyCandleColor(prev);
     const curCol = classifyCandleColor(cur);
@@ -407,34 +497,32 @@ function updateTripleCards(candles, pred) {
     applyMiniCandleVisual('prevBody', 'prevWick', prev);
     applyMiniCandleVisual('curBody', 'curWick', cur);
 
-    // Tamaño proyectado visual para la vela siguiente según confianza
     const nBody = document.getElementById('nextBody');
     const nWick = document.getElementById('nextWick');
     if (nBody && nWick) {
-        const h = Math.max(12, Math.min(34, Math.round((pred.confidence / 100) * 34)));
+        const h = Math.max(14, Math.min(36, Math.round((pred.confidence / 100) * 36)));
         nBody.style.height = `${h}px`;
-        nBody.style.top = `${Math.round((52 - h) / 2)}px`;
+        nBody.style.top = `${Math.round((54 - h) / 2)}px`;
     }
 
     document.getElementById('prevColor').textContent = prevCol;
-    document.getElementById('prevOHLC').textContent = `O:${prev.open.toFixed(dec)} C:${prev.close.toFixed(dec)}`;
+    document.getElementById('prevOHLC').textContent = `C:${formatPrice(pair, prev.close)}`;
 
     const delta = cur.close - cur.open;
     document.getElementById('curColor').textContent = curCol;
-    document.getElementById('curDelta').textContent = `Δ: ${delta >= 0 ? '+' : ''}${delta.toFixed(dec)}`;
+    document.getElementById('curDelta').textContent = `${delta >= 0 ? '+' : ''}${formatPrice(pair, delta)}`;
 
     document.getElementById('nextColor').textContent = nextCol;
     document.getElementById('nextIntent').textContent = `${pred.confidence}% • ${pred.intent}`;
 
-    document.getElementById('regimeBadge').textContent = `Régimen: ${pred.regime}`;
+    document.getElementById('regimeBadge').textContent = `Clima: ${pred.regime}`;
     document.getElementById('qualityBadge').textContent = `Calidad: ${pred.quality}`;
-    document.getElementById('engineReason').textContent = `Auto-AI Quant: ${pred.reason}`;
+    document.getElementById('engineReason').textContent = `💡 ${pred.reason}`;
 
-    document.getElementById('livePrice').textContent = cur.close.toFixed(dec);
-    document.getElementById('liveClosedInfo').textContent = `Último cierre real (t): ${prev.close.toFixed(dec)} (${prev.time || '--'})`;
+    document.getElementById('livePrice').textContent = formatPrice(pair, cur.close);
+    document.getElementById('liveClosedInfo').textContent = `Cierre previo: ${formatPrice(pair, prev.close)}`;
 }
 
-// CORRECCIÓN: evalúa todas las operaciones pendientes cuya vela de referencia (refTime) ya quedó atrás
 function evaluateTradesFromCandles(pair, tf, candles) {
     if (!Array.isArray(candles) || candles.length < 2) return;
     const byTime = new Map();
@@ -442,6 +530,7 @@ function evaluateTradesFromCandles(pair, tf, candles) {
 
     let trades = loadTrades();
     let changed = false;
+    let lastOutcome = null;
 
     trades = trades.map(t => {
         if (t.status !== 'PENDIENTE') return t;
@@ -450,12 +539,8 @@ function evaluateTradesFromCandles(pair, tf, candles) {
         const refEntry = byTime.get(t.refTime);
         if (!refEntry) return t;
 
-        // Si ya existe al menos 1 vela después de refTime, evaluamos contra la siguiente vela cerrada
         const targetIdx = refEntry.idx + 1;
-        if (targetIdx >= candles.length - 1) {
-            // La vela objetivo todavía se está formando (es la última del arreglo)
-            return t;
-        }
+        if (targetIdx >= candles.length - 1) return t;
 
         const closedTarget = candles[targetIdx];
         const entry = Number(t.refClose || refEntry.candle.close || 0);
@@ -472,12 +557,23 @@ function evaluateTradesFromCandles(pair, tf, candles) {
         else if (t.predictedColor === 'ROJA' && close < entry) status = 'ACIERTO';
 
         changed = true;
+        lastOutcome = status;
         return { ...t, status, targetTime: closedTarget.time, evalClose: close, delta };
     });
 
     if (changed) {
         saveTrades(trades);
         renderStatsAndPerf();
+        if (lastOutcome === 'ACIERTO') {
+            playGameSound('WIN');
+            showGameToast('🎉 ¡Acierto! Excelente lectura', 'win');
+        } else if (lastOutcome === 'FALLO') {
+            playGameSound('LOSS');
+            showGameToast('😅 Falló esta vela, ¡vamos a la siguiente!', 'loss');
+        } else if (lastOutcome === 'DOJI') {
+            playGameSound('DOJI');
+            showGameToast('🤝 Empate / Doji en esta vela', 'doji');
+        }
     }
 }
 
@@ -501,6 +597,7 @@ function renderStatsAndPerf() {
     document.getElementById('statWinrate').textContent = `${wr}%`;
 
     const perfEntries = Object.entries(byPair)
+        .filter(([, s]) => (s.w + s.l + s.d) > 0)
         .map(([p, s]) => ({ p, ...s, wr: (s.w + s.l) > 0 ? Math.round((s.w / (s.w + s.l)) * 100) : 0 }))
         .sort((a, b) => b.wr - a.wr || b.w - a.w);
 
@@ -517,13 +614,12 @@ function renderStatsAndPerf() {
     }
 
     const histList = document.getElementById('histList');
-    document.getElementById('histCount').textContent = `${trades.length} registros`;
+    document.getElementById('histCount').textContent = `${trades.length}`;
     if (!trades.length) {
         histList.innerHTML = '<div class="brand-sub">Sin evaluaciones registradas.</div>';
     } else {
         histList.innerHTML = trades.slice(0, 20).map(t => {
-            const dec = Number(t.refClose || 0) < 10 ? 5 : 2;
-            const dTxt = typeof t.delta === 'number' ? ` (${t.delta >= 0 ? '+' : ''}${t.delta.toFixed(dec)})` : '';
+            const dTxt = typeof t.delta === 'number' ? ` (${t.delta >= 0 ? '+' : ''}${formatPrice(t.pair, t.delta)})` : '';
             return `<div class="hist-item"><span><strong>${t.predictedColor}</strong> [${t.status}] • ${t.pair} (${t.tf})${dTxt}</span><span>${t.targetTime || t.refTime || '--'}</span></div>`;
         }).join('');
     }
@@ -540,7 +636,8 @@ function applySuggestedSwitch() {
     const { pair, tf } = suggestedSwitchTarget;
     hideSuggestedSwitch();
 
-    stopAnalysisSession(`Ciclo anterior archivado y aislado. Cambiado a ${pair} (${tf}).`);
+    // Deja sin efecto la vela en formación del activo anterior y lo saca de estadística
+    stopAnalysisSession(`Cambiado a ${pair} (${tf}). Análisis anterior descartado.`);
 
     document.getElementById('pairSelect').value = pair;
     document.getElementById('tfSelect').value = tf;
@@ -555,7 +652,6 @@ function applySuggestedSwitch() {
     startAnalysisSession();
 }
 
-// Sugerencia MANUAL y NO invasiva: sin cuenta regresiva, y solo se actualiza cada 1 minuto
 function maybeShowSuggestedSwitch(candidate, currentPair, currentScore) {
     if (!candidate || candidate.pair === currentPair) return;
     const now = Date.now();
@@ -567,7 +663,7 @@ function maybeShowSuggestedSwitch(candidate, currentPair, currentScore) {
     const banner = document.getElementById('suggestSwitchBanner');
     const body = document.getElementById('suggestBody');
     if (body) {
-        body.textContent = `⚡ ${candidate.pair} (${candidate.tf}) • ${candidate.color} ${candidate.conf}% (+${Math.round(candidate.score - currentScore)} pts vs ${currentPair})`;
+        body.textContent = `⚡ ${candidate.pair} (${candidate.tf}) • ${candidate.color} ${candidate.conf}% (+${Math.round(candidate.score - currentScore)} pts)`;
     }
     if (banner) banner.hidden = false;
 }
@@ -576,9 +672,14 @@ async function scanWatchlistStep() {
     const key = loadKey();
     const radarEl = document.getElementById('radarList');
     const tf = document.getElementById('tfSelect').value;
+    const curPair = document.getElementById('pairSelect').value;
+
+    const radarPool = RADAR_PRIORITY_PAIRS.includes(curPair)
+        ? RADAR_PRIORITY_PAIRS
+        : [curPair, ...RADAR_PRIORITY_PAIRS.slice(0, 7)];
 
     if (!key) {
-        radarEl.innerHTML = WATCHLIST.map(p => {
+        radarEl.innerHTML = radarPool.map(p => {
             const st = getMarketStatus(p);
             return `<div class="radar-item"><span><strong>${p}</strong></span><span class="tag-${st.cls}">${st.text}</span></div>`;
         }).join('');
@@ -587,7 +688,7 @@ async function scanWatchlistStep() {
 
     if (!canCallApi(running ? 2 : 0)) return;
 
-    const pair = WATCHLIST[radarCursor % WATCHLIST.length];
+    const pair = radarPool[radarCursor % radarPool.length];
     radarCursor += 1;
     const st = getMarketStatus(pair);
 
@@ -606,17 +707,16 @@ async function scanWatchlistStep() {
         };
     }
 
-    const results = WATCHLIST.map(p => radarCache[p] || {
+    const results = radarPool.map(p => radarCache[p] || {
         pair: p, tf, state: getMarketStatus(p).state, cls: getMarketStatus(p).cls,
         text: getMarketStatus(p).text, color: '...', conf: 0, score: -2
     }).sort((a, b) => b.score - a.score);
 
     const top = results[0];
-    const curPair = document.getElementById('pairSelect').value;
     const curEntry = radarCache[curPair];
 
     if (top && top.score >= 0) {
-        document.getElementById('suggestionBadge').textContent = `Mejor radar: ${top.pair} (${top.tf})`;
+        document.getElementById('suggestionBadge').textContent = `Top radar: ${top.pair}`;
         if (running && curEntry && curEntry.score >= 0 && top.pair !== curPair && top.score >= curEntry.score + 12) {
             maybeShowSuggestedSwitch(top, curPair, curEntry.score);
         }
@@ -624,15 +724,13 @@ async function scanWatchlistStep() {
 
     radarEl.innerHTML = results.map((r, idx) =>
         `<div class="radar-item${idx === 0 && r.score >= 0 ? ' best' : ''}">` +
-        `<span><strong>${idx + 1}. ${r.pair}</strong> • ${r.tf} <span class="tag-${r.cls}">[${r.state}]</span></span>` +
+        `<span><strong>${idx + 1}. ${r.pair}</strong> <span class="tag-${r.cls}">[${r.state}]</span></span>` +
         `<span>${r.color} ${r.conf ? r.conf + '%' : ''}</span></div>`
     ).join('');
 }
 
 function clearSessionTimers() {
     if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
-    if (confirmTimer) { clearTimeout(confirmTimer); confirmTimer = null; }
-    if (nextConfirmTimer) { clearTimeout(nextConfirmTimer); nextConfirmTimer = null; }
 }
 
 async function runCycleForSession(mySessionId) {
@@ -649,12 +747,12 @@ async function runCycleForSession(mySessionId) {
 
     if (!key) {
         setConnStatus(false, 'Falta API Key');
-        document.getElementById('sessionNote').textContent = 'Conecta tu API Key de Twelve Data en el panel inferior.';
+        document.getElementById('sessionNote').textContent = 'Conecta tu API Key de Twelve Data abajo.';
         return;
     }
 
     if (!canCallApi(0)) {
-        document.getElementById('sessionNote').textContent = 'Esperando ventana de cuota Twelve Data (8 req/min)...';
+        document.getElementById('sessionNote').textContent = 'Esperando turno de API (8 req/min)...';
         pollTimer = setTimeout(() => runCycleForSession(mySessionId), 8000);
         return;
     }
@@ -663,13 +761,22 @@ async function runCycleForSession(mySessionId) {
         const candles = await fetchCandles(pair, tf, 120, key);
         if (!running || mySessionId !== sessionId) return;
 
-        // Evaluamos primero cualquier predicción pendiente con las velas reales ya cerradas
+        const latestCandle = candles[candles.length - 1];
+        const isNewCandle = lastSeenCandleTime && latestCandle.time !== lastSeenCandleTime;
+        lastSeenCandleTime = latestCandle.time;
+
+        // Primero evaluamos predicciones ya cerradas (suena alegre si acertó, suave si falló)
         evaluateTradesFromCandles(pair, tf, candles);
 
         const pred = runAutonomousEngine(candles, tf);
         drawChart(candles, pair, tf);
-        updateTripleCards(candles, pred);
-        setConnStatus(true, `Activo • ${pair} (${tf})`);
+        updateTripleCards(candles, pred, pair);
+        setConnStatus(true, `Jugando • ${pair}`);
+
+        if (isNewCandle) {
+            triggerCarouselAnimation();
+            playGameSound('SHIFT');
+        }
 
         radarCache[pair] = {
             pair, tf, state: mkt.state, cls: mkt.cls, text: mkt.text,
@@ -677,19 +784,17 @@ async function runCycleForSession(mySessionId) {
             score: pred.attractiveScore + (mkt.state === 'ABIERTO' ? 18 : 0)
         };
 
-        const last = candles[candles.length - 1];
         if (pred.nextColor === 'VERDE' || pred.nextColor === 'ROJA') {
-            if (pred.confidence >= 75) playDiscreteAlert(pred.nextColor);
             const trades = loadTrades();
-            const exists = trades.some(t => t.pair === pair && t.tf === tf && t.refTime === last.time);
+            const exists = trades.some(t => t.pair === pair && t.tf === tf && t.refTime === latestCandle.time);
             if (!exists) {
                 trades.unshift({
                     cycleId: mySessionId,
                     pair, tf,
                     predictedColor: pred.nextColor,
                     confidence: pred.confidence,
-                    refClose: last.close,
-                    refTime: last.time,
+                    refClose: latestCandle.close,
+                    refTime: latestCandle.time,
                     targetTime: null,
                     status: 'PENDIENTE'
                 });
@@ -712,17 +817,22 @@ async function runCycleForSession(mySessionId) {
 function startAnalysisSession() {
     clearSessionTimers();
     sessionId += 1;
+    lastSeenCandleTime = null;
     activeCycleStartedAt = new Date().toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour12: false });
     running = true;
+    getAudioCtx(); // desbloquea audio en móviles al primer toque
     document.getElementById('btnStartAnalysis').disabled = true;
     document.getElementById('btnStopAnalysis').disabled = false;
-    document.getElementById('sessionNote').textContent = `Análisis aislado iniciado (#${sessionId} • ${document.getElementById('pairSelect').value} • ${document.getElementById('tfSelect').value}).`;
+    document.getElementById('sessionNote').textContent = `¡Analizando ${document.getElementById('pairSelect').value} (${document.getElementById('tfSelect').value})!`;
     runCycleForSession(sessionId);
 }
 
-function stopAnalysisSession(reason = 'Análisis detenido por el usuario.') {
+function stopAnalysisSession(reason = 'Análisis en pausa.') {
+    // Siempre deja sin efecto la predicción en formación del activo anterior
+    purgePendingTrades();
     if (running) archiveCurrentCycle(reason);
     running = false;
+    lastSeenCandleTime = null;
     sessionId += 1;
     clearSessionTimers();
     document.getElementById('btnStartAnalysis').disabled = false;
@@ -740,7 +850,6 @@ function startClock() {
         document.getElementById('candleTimer').textContent =
             `${String(Math.floor(rem / 60)).padStart(2, '0')}:${String(rem % 60).padStart(2, '0')}`;
 
-        // Actualiza barra visual de progreso de la vela en formación
         const pBar = document.getElementById('curProgressBar');
         if (pBar) pBar.style.width = `${Math.min(100, Math.round((elapsed / sec) * 100))}%`;
 
@@ -772,7 +881,7 @@ function initPwa() {
             const reg = await navigator.serviceWorker.getRegistration();
             if (reg) await reg.update();
         }
-        ver.textContent = `Verificado • Al día (${APP_VERSION})`;
+        ver.textContent = `Al día (${APP_VERSION})`;
     });
     document.getElementById('btnPurgeCache').addEventListener('click', async () => {
         if ('caches' in window) {
@@ -798,13 +907,13 @@ window.addEventListener('DOMContentLoaded', () => {
     const savedKey = loadKey();
     if (savedKey) {
         document.getElementById('apiKeyInput').value = savedKey;
-        setConnStatus(true, 'Clave guardada');
+        setConnStatus(true, 'Clave lista');
     }
 
     const alertsOn = loadAlertsEnabled();
     const alertBtn = document.getElementById('btnAlertToggle');
     alertBtn.classList.toggle('on', alertsOn);
-    alertBtn.textContent = alertsOn ? '🔔 Alertas: ON' : '🔕 Alertas: OFF';
+    alertBtn.textContent = alertsOn ? '🔊 Sonido: ON' : '🔇 Sonido: OFF';
 
     startClock();
     renderStatsAndPerf();
@@ -830,22 +939,24 @@ window.addEventListener('DOMContentLoaded', () => {
         const next = !loadAlertsEnabled();
         saveAlertsEnabled(next);
         alertBtn.classList.toggle('on', next);
-        alertBtn.textContent = next ? '🔔 Alertas: ON' : '🔕 Alertas: OFF';
+        alertBtn.textContent = next ? '🔊 Sonido: ON' : '🔇 Sonido: OFF';
+        if (next) playGameSound('WIN');
     });
 
+    // Al cambiar de activo: cancela la predicción pendiente del anterior y la saca de la estadística
     document.getElementById('pairSelect').addEventListener('change', (e) => {
-        if (running) stopAnalysisSession('Ciclo anterior archivado por cambio de activo. Pulsa Comenzar análisis.');
-        else document.getElementById('sessionNote').textContent = `Activo cambiado a ${e.target.value}. Ciclo previo aislado.`;
+        stopAnalysisSession(`Listo para ${e.target.value}. Se descartó la vela pendiente anterior.`);
         localStorage.setItem(KEY_PAIR, e.target.value);
         const st = getMarketStatus(e.target.value);
         document.getElementById('livePairName').textContent = e.target.value;
         document.getElementById('marketStatusPill').className = `market-pill ${st.cls}`;
         document.getElementById('marketStatusPill').textContent = st.text;
+        showGameToast(`🔄 Cambiado a ${e.target.value} (reinicio limpio)`, 'info');
+        scanWatchlistStep();
     });
 
     document.getElementById('tfSelect').addEventListener('change', (e) => {
-        if (running) stopAnalysisSession('Ciclo anterior archivado por cambio de temporalidad. Pulsa Comenzar análisis.');
-        else document.getElementById('sessionNote').textContent = `Temporalidad cambiada a ${e.target.value}. Ciclo previo aislado.`;
+        stopAnalysisSession(`Tiempo cambiado a ${e.target.value}. Se descartó la vela pendiente anterior.`);
         localStorage.setItem(KEY_TF, e.target.value);
         startClock();
     });
@@ -854,14 +965,14 @@ window.addEventListener('DOMContentLoaded', () => {
         const k = (document.getElementById('apiKeyInput').value || '').trim();
         if (!k) { renderBanner('connBanner', 'Ingresa una API Key válida.', 'err'); return; }
         saveKey(k);
-        renderBanner('connBanner', 'Probando conexión y activando radar rotativo...', '');
+        renderBanner('connBanner', 'Conectando...', '');
         try {
             const pairNow = document.getElementById('pairSelect').value;
             const tfNow = document.getElementById('tfSelect').value;
             const c = await fetchCandles(pairNow, tfNow, 60, k);
             drawChart(c, pairNow, tfNow);
             setConnStatus(true, `Conectado • ${pairNow}`);
-            renderBanner('connBanner', `✅ Conectado a Twelve Data (${pairNow} @ ${c[c.length - 1].close}).`, 'ok');
+            renderBanner('connBanner', `✅ Conectado (${pairNow} @ ${formatPrice(pairNow, c[c.length - 1].close)})`, 'ok');
             scanWatchlistStep();
         } catch (err) {
             setConnStatus(false, 'Error API');

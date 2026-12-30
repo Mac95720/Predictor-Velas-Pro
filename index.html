@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <meta name="theme-color" content="#0b0816">
+    <meta name="theme-color" content="#1e1b4b">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -11,41 +11,47 @@
     <link rel="manifest" href="manifest.json">
     <link rel="icon" type="image/svg+xml" href="icon.svg">
     <link rel="apple-touch-icon" href="icon.svg">
-    <link rel="stylesheet" href="styles.css?v=2.2.0">
+    <link rel="stylesheet" href="styles.css?v=2.3.0">
 </head>
 <body>
+<div class="bg-orbs" aria-hidden="true">
+    <span class="orb orb-1"></span>
+    <span class="orb orb-2"></span>
+    <span class="orb orb-3"></span>
+</div>
+
 <div class="app-shell">
     <header class="topbar">
         <div class="brand">
             <img src="icon.svg" alt="Predictor de velas Pro" class="brand-icon">
             <div>
-                <div class="brand-title">Predictor de velas Pro <span class="badge-v">v2.2.0</span></div>
+                <div class="brand-title">Predictor Pro <span class="badge-v">v2.3</span></div>
                 <div class="brand-sub">
                     <span class="pulse-ring" id="statusRing"><span class="pulse-dot"></span></span>
-                    <span id="connStatusText">Sin conectar a Twelve Data</span>
+                    <span id="connStatusText">Listo para jugar</span>
                 </div>
             </div>
         </div>
         <div class="timer-pill" id="candleTimer">--:--</div>
     </header>
 
-    <!-- 1. Triple tarjeta visual de velas (ARRIBA del botón Comenzar) -->
-    <main class="triple-candles">
+    <!-- 1. Escenario lúdico de velas con efecto carrusel al cerrar -->
+    <main class="triple-candles" id="tripleCandlesStage">
         <article class="candle-card prev" id="cardPrev">
-            <div class="c-tag">Anterior (t-1)</div>
+            <div class="c-tag">⏪ Pasada</div>
             <div class="mini-candle-stage">
-                <div class="mini-candle-wick" id="prevWick" style="height: 36px; top: 8px;"></div>
-                <div class="mini-candle-body" id="prevBody" style="height: 18px; top: 17px;"></div>
+                <div class="mini-candle-wick" id="prevWick" style="height: 38px; top: 7px;"></div>
+                <div class="mini-candle-body" id="prevBody" style="height: 20px; top: 16px;"></div>
             </div>
             <div class="c-color" id="prevColor">--</div>
-            <div class="c-meta" id="prevOHLC">O: -- • C: --</div>
+            <div class="c-meta" id="prevOHLC">O:-- C:--</div>
         </article>
 
         <article class="candle-card cur" id="cardCur">
-            <div class="c-tag">En formación (t)</div>
+            <div class="c-tag">⚡ Ahora</div>
             <div class="mini-candle-stage forming">
-                <div class="mini-candle-wick" id="curWick" style="height: 38px; top: 7px;"></div>
-                <div class="mini-candle-body pulse-bar" id="curBody" style="height: 20px; top: 16px;"></div>
+                <div class="mini-candle-wick" id="curWick" style="height: 40px; top: 6px;"></div>
+                <div class="mini-candle-body pulse-bar" id="curBody" style="height: 22px; top: 15px;"></div>
             </div>
             <div class="c-color" id="curColor">--</div>
             <div class="c-meta" id="curDelta">Δ: --</div>
@@ -55,22 +61,25 @@
         </article>
 
         <article class="candle-card next" id="cardNext">
-            <div class="c-tag">Siguiente (t+1)</div>
+            <div class="c-tag">🎯 Próxima</div>
             <div class="mini-candle-stage">
-                <div class="mini-candle-wick dashed" id="nextWick" style="height: 34px; top: 9px;"></div>
+                <div class="mini-candle-wick dashed" id="nextWick" style="height: 36px; top: 8px;"></div>
                 <div class="mini-candle-body dashed" id="nextBody" style="height: 22px; top: 15px;"></div>
             </div>
             <div class="c-color" id="nextColor">ESPERAR</div>
-            <div class="c-meta" id="nextIntent">Conf: -- • --</div>
+            <div class="c-meta" id="nextIntent">--%</div>
         </article>
     </main>
 
-    <!-- 2. Panel de sesión y botón Comenzar análisis -->
+    <!-- Toast lúdico breve cuando acierta / falla / cambia vela -->
+    <div class="game-toast" id="gameToast" hidden>🎉 ¡Acierto!</div>
+
+    <!-- 2. Panel de juego / Comenzar análisis -->
     <section class="panel live-header">
         <div class="live-asset-row">
             <div>
                 <div class="live-pair" id="livePairName">EUR/USD</div>
-                <div class="live-sub" id="liveClosedInfo">Último cierre real (t): --</div>
+                <div class="live-sub" id="liveClosedInfo">Cierre previo: --</div>
             </div>
             <div class="live-price-box">
                 <div class="live-price" id="livePrice">-.-----</div>
@@ -78,48 +87,64 @@
             </div>
         </div>
         <div class="session-controls">
-            <button type="button" id="btnStartAnalysis" class="btn-start">▶ Comenzar análisis</button>
-            <button type="button" id="btnStopAnalysis" class="btn-stop" disabled>⏹ Detener</button>
-            <button type="button" id="btnAlertToggle" class="btn-alert on" title="Alertas de alta confianza">🔔 Alertas: ON</button>
+            <button type="button" id="btnStartAnalysis" class="btn-start">▶ Comenzar</button>
+            <button type="button" id="btnStopAnalysis" class="btn-stop" disabled>⏹ Parar</button>
+            <button type="button" id="btnAlertToggle" class="btn-alert on" title="Sonidos arcade">🔊 Sonido: ON</button>
         </div>
-        <div class="session-note" id="sessionNote">Listo para observar. Al cambiar de activo o temporalidad se aísla y archiva el ciclo previo.</div>
+        <div class="session-note" id="sessionNote">Pulsa Comenzar. Si cambias de activo, la vela pendiente se cancela y reinicia limpio.</div>
     </section>
 
-    <!-- 3. Estadísticas reales (justo debajo del panel de control) -->
-    <section class="panel metrics-grid" aria-label="Estadísticas reales de predicción">
-        <div class="metric-box"><span class="m-lbl">Acierto</span><span class="m-val ok" id="statWins">0</span></div>
-        <div class="metric-box"><span class="m-lbl">Fallo</span><span class="m-val err" id="statLosses">0</span></div>
-        <div class="metric-box"><span class="m-lbl">Doji</span><span class="m-val doji" id="statDoji">0</span></div>
-        <div class="metric-box"><span class="m-lbl">% Acierto</span><span class="m-val" id="statWinrate">0%</span></div>
+    <!-- 3. Marcador de estadísticas (estilo juego) -->
+    <section class="panel metrics-grid" aria-label="Marcador de resultados">
+        <div class="metric-box win"><span class="m-lbl">🎉 Aciertos</span><span class="m-val ok" id="statWins">0</span></div>
+        <div class="metric-box loss"><span class="m-lbl">😅 Fallos</span><span class="m-val err" id="statLosses">0</span></div>
+        <div class="metric-box doji"><span class="m-lbl">🤝 Doji</span><span class="m-val doji" id="statDoji">0</span></div>
+        <div class="metric-box rate"><span class="m-lbl">🏆 Precisión</span><span class="m-val" id="statWinrate">0%</span></div>
     </section>
 
-    <!-- 4. Barra compacta y NO invasiva de sugerencia manual (se actualiza cada 1 min, sin cuenta regresiva) -->
+    <!-- 4. Barra compacta y NO invasiva de sugerencia manual (cada 1 min, sin cuenta regresiva) -->
     <section class="suggest-pill-bar" id="suggestSwitchBanner" hidden>
         <div class="suggest-pill-text" id="suggestBody">⚡ Sugerencia: --</div>
         <div class="suggest-pill-actions">
             <button type="button" id="btnConfirmSwitch" class="btn-chip-ok">Cambiar</button>
-            <button type="button" id="btnCancelSwitch" class="btn-chip-x" title="Ocultar sugerencia">✕</button>
+            <button type="button" id="btnCancelSwitch" class="btn-chip-x" title="Ocultar">✕</button>
         </div>
     </section>
 
-    <!-- 5. Selector manual de activo y temporalidad -->
+    <!-- 5. Selector de activo Forex (20 pares) y temporalidad -->
     <section class="panel selector-bar">
         <div class="select-grid">
             <div class="field">
-                <label for="pairSelect">Activo (sin duplicados)</label>
+                <label for="pairSelect">Activo Forex (20 pares)</label>
                 <select id="pairSelect">
-                    <option value="USD/ARS">USD/ARS</option>
-                    <option value="USD/ZAR">USD/ZAR</option>
-                    <option value="USD/BOB">USD/BOB</option>
-                    <option value="USD/MXN">USD/MXN</option>
-                    <option value="USD/TRY">USD/TRY</option>
-                    <option value="USD/BDT">USD/BDT</option>
-                    <option value="USD/VND">USD/VND</option>
-                    <option value="EUR/USD" selected>EUR/USD</option>
+                    <optgroup label="Forex Majors y Cruces">
+                        <option value="EUR/USD" selected>EUR/USD</option>
+                        <option value="GBP/USD">GBP/USD</option>
+                        <option value="USD/JPY">USD/JPY</option>
+                        <option value="USD/CHF">USD/CHF</option>
+                        <option value="USD/CAD">USD/CAD</option>
+                        <option value="AUD/USD">AUD/USD</option>
+                        <option value="NZD/USD">NZD/USD</option>
+                        <option value="EUR/JPY">EUR/JPY</option>
+                        <option value="GBP/JPY">GBP/JPY</option>
+                    </optgroup>
+                    <optgroup label="LatAm y Emergentes (OTC / Banca)">
+                        <option value="USD/CLP">USD/CLP (Chile)</option>
+                        <option value="USD/BRL">USD/BRL (Brasil)</option>
+                        <option value="USD/MXN">USD/MXN (México)</option>
+                        <option value="USD/COP">USD/COP (Colombia)</option>
+                        <option value="USD/PEN">USD/PEN (Perú)</option>
+                        <option value="USD/ARS">USD/ARS (Argentina)</option>
+                        <option value="USD/BOB">USD/BOB (Bolivia)</option>
+                        <option value="USD/ZAR">USD/ZAR (Sudáfrica)</option>
+                        <option value="USD/TRY">USD/TRY (Turquía)</option>
+                        <option value="USD/BDT">USD/BDT (Bangladesh)</option>
+                        <option value="USD/VND">USD/VND (Vietnam)</option>
+                    </optgroup>
                 </select>
             </div>
             <div class="field">
-                <label for="tfSelect">Temporalidad</label>
+                <label for="tfSelect">Tiempo por vela</label>
                 <select id="tfSelect">
                     <option value="1min">1 min</option>
                     <option value="5min" selected>5 min</option>
@@ -129,66 +154,61 @@
             </div>
         </div>
         <div class="regime-strip">
-            <span class="regime-chip" id="regimeBadge">Régimen: --</span>
+            <span class="regime-chip" id="regimeBadge">Clima: --</span>
             <span class="regime-chip" id="qualityBadge">Calidad: --</span>
-            <span class="regime-chip" id="suggestionBadge">Mejor radar: --</span>
+            <span class="regime-chip" id="suggestionBadge">Top radar: --</span>
         </div>
     </section>
 
-    <!-- 6. Gráfico de velas -->
+    <!-- 6. Gráfico limpio de velas -->
     <section class="panel chart-panel">
         <div class="panel-head">
-            <span>🕯️ Estructura y velas (histórico 120)</span>
+            <span>🕯️ Velas en vivo</span>
             <span id="chartMeta">Sin datos</span>
         </div>
         <div class="chart-wrap">
-            <canvas id="candlesCanvas" width="480" height="210"></canvas>
+            <canvas id="candlesCanvas" width="480" height="200"></canvas>
         </div>
-        <div class="engine-reason" id="engineReason">Motor Auto-AI Quant en espera. Sin ajustes manuales de RSI ni pesos.</div>
+        <div class="engine-reason" id="engineReason">Esperando datos para leer el ritmo del mercado...</div>
     </section>
 
     <!-- 7. Radar rotativo -->
-    <section class="panel radar-panel">
-        <div class="panel-head">
-            <span>📡 Radar Rotativo (Chile / OTC)</span>
-            <div class="head-actions">
-                <span class="quota-pill" id="quotaPill">0/8 req/min</span>
+    <details class="api-details" open>
+        <summary class="api-summary">📡 Radar de activos (Chile / OTC) <span class="quota-pill inline-q" id="quotaPill">0/8 req/min</span></summary>
+        <section class="panel api-panel">
+            <div class="panel-head">
+                <span>Mejores oportunidades</span>
                 <button type="button" id="btnScanNow" class="btn-mini">↻ Siguiente</button>
             </div>
-        </div>
-        <div class="radar-list" id="radarList">
-            <div class="brand-sub">Conecta Twelve Data para puntuar activos y temporalidades sin saturar la API.</div>
-        </div>
-    </section>
+            <div class="radar-list" id="radarList">
+                <div class="brand-sub">Conecta Twelve Data para ver el ranking.</div>
+            </div>
+        </section>
+    </details>
 
-    <!-- 8. Rendimiento e historial -->
-    <section class="panel perf-panel">
-        <div class="panel-head">
-            <span>📊 Rendimiento por activo</span>
-            <span id="bestAssetTag">Mejor: --</span>
-        </div>
-        <div class="perf-list" id="perfList"><div class="brand-sub">Sin cierres evaluados aún.</div></div>
-    </section>
-
-    <section class="panel history-panel">
-        <div class="panel-head">
-            <span>Historial de cierres evaluados</span>
-            <div class="head-actions">
-                <span id="histCount">0 registros</span>
+    <!-- 8. Historial y ciclos (plegable para no recargar la vista) -->
+    <details class="api-details">
+        <summary class="api-summary">📊 Historial y rendimiento (<span id="histCount">0</span>)</summary>
+        <section class="panel api-panel">
+            <div class="panel-head">
+                <span>Por activo</span>
+                <span id="bestAssetTag">Mejor: --</span>
+            </div>
+            <div class="perf-list" id="perfList"><div class="brand-sub">Sin cierres evaluados aún.</div></div>
+            <div class="panel-head" style="margin-top:10px;">
+                <span>Últimas jugadas</span>
                 <button type="button" id="btnClearHistory" class="btn-mini">Limpiar</button>
             </div>
-        </div>
-        <div class="hist-list" id="histList"><div class="brand-sub">Sin evaluaciones registradas.</div></div>
-    </section>
+            <div class="hist-list" id="histList"><div class="brand-sub">Sin evaluaciones registradas.</div></div>
+            <div class="panel-head" style="margin-top:10px;">
+                <span>Ciclos archivados</span>
+                <span id="cyclesCount">0 ciclos</span>
+            </div>
+            <div class="hist-list" id="cyclesList"><div class="brand-sub">Sin ciclos archivados.</div></div>
+        </section>
+    </details>
 
-    <section class="panel cycles-panel">
-        <div class="panel-head">
-            <span>🗂️ Ciclos anteriores aislados</span>
-            <span id="cyclesCount">0 ciclos</span>
-        </div>
-        <div class="hist-list" id="cyclesList"><div class="brand-sub">Al cambiar de activo o temporalidad se guarda aquí el resumen aislado del ciclo.</div></div>
-    </section>
-
+    <!-- 9. API Key -->
     <details class="api-details">
         <summary class="api-summary">🔑 Conexión API Key (Twelve Data)</summary>
         <section class="panel api-panel">
@@ -197,28 +217,28 @@
                 <button type="button" id="btnConnect" class="btn-connect">Conectar</button>
                 <button type="button" id="btnClearKey" class="btn-danger">Borrar</button>
             </div>
-            <div class="conn-banner" id="connBanner">Ingresa tu API Key de Twelve Data para activar datos reales y escáner rotativo (máx. 8 req/min).</div>
+            <div class="conn-banner" id="connBanner">Ingresa tu API Key para activar datos reales.</div>
         </section>
     </details>
 
-    <section class="panel install-panel">
-        <div class="install-head">
-            <span class="install-title">📲 Instalar y verificar versión</span>
-            <span class="install-sub" id="installStatus">PWA Android</span>
-        </div>
-        <div class="install-actions">
-            <button type="button" id="btnInstallApp" class="btn-install">Instalar App</button>
-            <button type="button" id="btnCheckUpdate" class="btn-mini">↻ Verificar</button>
-            <button type="button" id="btnPurgeCache" class="btn-mini">🧹 Limpiar caché</button>
-        </div>
-        <div class="version-text" id="versionStatusText">Versión instalada: v2.2.0</div>
-        <div class="install-tip" id="installTip" hidden>Abre el menú ⋮ de Chrome → Instalar aplicación.</div>
-    </section>
+    <!-- 10. Instalar y versión -->
+    <details class="api-details">
+        <summary class="api-summary">📲 App Android y caché (v2.3.0)</summary>
+        <section class="panel api-panel">
+            <div class="install-actions">
+                <button type="button" id="btnInstallApp" class="btn-install">Instalar App</button>
+                <button type="button" id="btnCheckUpdate" class="btn-mini">↻ Verificar</button>
+                <button type="button" id="btnPurgeCache" class="btn-mini">🧹 Limpiar caché</button>
+            </div>
+            <div class="version-text" id="versionStatusText">Versión instalada: v2.3.0</div>
+            <div class="install-tip" id="installTip" hidden>Abre el menú ⋮ de Chrome → Instalar aplicación.</div>
+        </section>
+    </details>
 
     <footer class="app-credits">
-        <strong>Predictor de velas Pro v2.2.0</strong> • Motor Auto-AI Quant autónomo • Horario Chile/OTC
+        <strong>Predictor de velas Pro v2.3.0</strong> • Modo Lúdico Arcade
     </footer>
 </div>
-<script src="app.js?v=2.2.0"></script>
+<script src="app.js?v=2.3.0"></script>
 </body>
 </html>

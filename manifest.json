@@ -1,11 +1,11 @@
 {
   "name": "Predictor de velas Pro",
   "short_name": "Predictor Pro",
-  "description": "Plataforma autónoma de predicción de velas con sugerencia manual cada 1 min, velas visuales en vivo, horario de Chile/OTC y estadística real.",
+  "description": "Versión lúdica y visual con carrusel animado de velas, sonidos arcade de acierto/fallo/doji, 20 pares Forex (incluyendo USD/CLP) y reinicio limpio al cambiar de activo.",
   "start_url": "./index.html",
   "display": "standalone",
-  "background_color": "#0b0816",
-  "theme_color": "#0b0816",
+  "background_color": "#0f172a",
+  "theme_color": "#1e1b4b",
   "orientation": "portrait",
   "icons": [
     {
