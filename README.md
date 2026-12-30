@@ -1,8 +1,7 @@
-# Predictor de velas Pro (v2.1.1 — Android PWA)
+# Predictor de velas Pro (v2.2.0 — Android PWA)
 
-## Mejoras incluidas en v2.1.1
-* **Radar rotativo con control de cuota Twelve Data (≤ 8 req/min):** en lugar de lanzar 8 peticiones simultáneas, consulta 1 activo por turno con un contador en tiempo real (`0/8 req/min`) y reserva margen cuando el análisis está activo.
-* **Caché sincronizada con el ciclo principal:** el activo que estás observando actualiza su puntaje en el radar sin gastar una petición extra.
-* **Evaluación estadística real (`refClose` intacto):** al confirmar la vela de cierre, se asigna `targetTime` sin sobrescribir el precio de referencia original (`refClose`) con el que se emitió la señal.
-* **Aislamiento y archivo de ciclos anteriores:** cada vez que detienes o cambias de activo/temporalidad (manual o por sugerencia de 15s), se guarda un resumen aislado del ciclo (`#id`, par, temporalidad, aciertos, fallos, dojis, % y hora Chile).
-* **Nuevo icono `icon.svg` con el nombre de la app:** incluido en el paquete, en la barra superior de la PWA y en `manifest.json` / `sw.js` sin 404.
+## Novedades de la v2.2.0
+* **Sugerencia manual y compacta (cada 1 minuto, sin cuenta regresiva):** se reemplazó el banner invasivo por una barra delgada (`suggest-pill-bar`) que **no tapa** el panel ni cambia sola; solo aparece una vez por minuto con botones **Cambiar** / **✕**.
+* **Velas visuales en tiempo real (arriba del botón Comenzar):** las tarjetas **Anterior (t-1)**, **En formación (t)** y **Siguiente (t+1)** ahora muestran mini-velas con mecha y cuerpo proporcionales, más una barra de progreso en vivo para la vela actual.
+* **Estadísticas reales corregidas (justo debajo de Comenzar):** `evaluateTradesFromCandles()` ahora busca el índice exacto de `refTime` dentro del histórico recibido y evalúa automáticamente la siguiente vela cerrada (`refIdx + 1`) contra `refClose`, registrando **Acierto**, **Fallo** y **Doji** de forma confiable.
+* **Mantiene v2.1.1:** radar rotativo respetando cuota de Twelve Data (`≤ 8 req/min`), archivo de ciclos aislados, horario Chile/OTC y el nuevo `icon.svg`.

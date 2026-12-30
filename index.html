@@ -11,7 +11,7 @@
     <link rel="manifest" href="manifest.json">
     <link rel="icon" type="image/svg+xml" href="icon.svg">
     <link rel="apple-touch-icon" href="icon.svg">
-    <link rel="stylesheet" href="styles.css?v=2.1.1">
+    <link rel="stylesheet" href="styles.css?v=2.2.0">
 </head>
 <body>
 <div class="app-shell">
@@ -19,7 +19,7 @@
         <div class="brand">
             <img src="icon.svg" alt="Predictor de velas Pro" class="brand-icon">
             <div>
-                <div class="brand-title">Predictor de velas Pro <span class="badge-v">v2.1.1</span></div>
+                <div class="brand-title">Predictor de velas Pro <span class="badge-v">v2.2.0</span></div>
                 <div class="brand-sub">
                     <span class="pulse-ring" id="statusRing"><span class="pulse-dot"></span></span>
                     <span id="connStatusText">Sin conectar a Twelve Data</span>
@@ -29,6 +29,43 @@
         <div class="timer-pill" id="candleTimer">--:--</div>
     </header>
 
+    <!-- 1. Triple tarjeta visual de velas (ARRIBA del botón Comenzar) -->
+    <main class="triple-candles">
+        <article class="candle-card prev" id="cardPrev">
+            <div class="c-tag">Anterior (t-1)</div>
+            <div class="mini-candle-stage">
+                <div class="mini-candle-wick" id="prevWick" style="height: 36px; top: 8px;"></div>
+                <div class="mini-candle-body" id="prevBody" style="height: 18px; top: 17px;"></div>
+            </div>
+            <div class="c-color" id="prevColor">--</div>
+            <div class="c-meta" id="prevOHLC">O: -- • C: --</div>
+        </article>
+
+        <article class="candle-card cur" id="cardCur">
+            <div class="c-tag">En formación (t)</div>
+            <div class="mini-candle-stage forming">
+                <div class="mini-candle-wick" id="curWick" style="height: 38px; top: 7px;"></div>
+                <div class="mini-candle-body pulse-bar" id="curBody" style="height: 20px; top: 16px;"></div>
+            </div>
+            <div class="c-color" id="curColor">--</div>
+            <div class="c-meta" id="curDelta">Δ: --</div>
+            <div class="progress-track" title="Avance de la vela actual">
+                <div class="progress-fill" id="curProgressBar" style="width: 0%;"></div>
+            </div>
+        </article>
+
+        <article class="candle-card next" id="cardNext">
+            <div class="c-tag">Siguiente (t+1)</div>
+            <div class="mini-candle-stage">
+                <div class="mini-candle-wick dashed" id="nextWick" style="height: 34px; top: 9px;"></div>
+                <div class="mini-candle-body dashed" id="nextBody" style="height: 22px; top: 15px;"></div>
+            </div>
+            <div class="c-color" id="nextColor">ESPERAR</div>
+            <div class="c-meta" id="nextIntent">Conf: -- • --</div>
+        </article>
+    </main>
+
+    <!-- 2. Panel de sesión y botón Comenzar análisis -->
     <section class="panel live-header">
         <div class="live-asset-row">
             <div>
@@ -48,6 +85,24 @@
         <div class="session-note" id="sessionNote">Listo para observar. Al cambiar de activo o temporalidad se aísla y archiva el ciclo previo.</div>
     </section>
 
+    <!-- 3. Estadísticas reales (justo debajo del panel de control) -->
+    <section class="panel metrics-grid" aria-label="Estadísticas reales de predicción">
+        <div class="metric-box"><span class="m-lbl">Acierto</span><span class="m-val ok" id="statWins">0</span></div>
+        <div class="metric-box"><span class="m-lbl">Fallo</span><span class="m-val err" id="statLosses">0</span></div>
+        <div class="metric-box"><span class="m-lbl">Doji</span><span class="m-val doji" id="statDoji">0</span></div>
+        <div class="metric-box"><span class="m-lbl">% Acierto</span><span class="m-val" id="statWinrate">0%</span></div>
+    </section>
+
+    <!-- 4. Barra compacta y NO invasiva de sugerencia manual (se actualiza cada 1 min, sin cuenta regresiva) -->
+    <section class="suggest-pill-bar" id="suggestSwitchBanner" hidden>
+        <div class="suggest-pill-text" id="suggestBody">⚡ Sugerencia: --</div>
+        <div class="suggest-pill-actions">
+            <button type="button" id="btnConfirmSwitch" class="btn-chip-ok">Cambiar</button>
+            <button type="button" id="btnCancelSwitch" class="btn-chip-x" title="Ocultar sugerencia">✕</button>
+        </div>
+    </section>
+
+    <!-- 5. Selector manual de activo y temporalidad -->
     <section class="panel selector-bar">
         <div class="select-grid">
             <div class="field">
@@ -80,36 +135,7 @@
         </div>
     </section>
 
-    <section class="panel suggest-switch-banner" id="suggestSwitchBanner" hidden>
-        <div class="suggest-head">
-            <span class="suggest-title">⚡ Mejor oportunidad detectada</span>
-            <span class="suggest-countdown" id="suggestCountdown">15s</span>
-        </div>
-        <div class="suggest-body" id="suggestBody">El radar encontró un activo más apto.</div>
-        <div class="suggest-actions">
-            <button type="button" id="btnConfirmSwitch" class="btn-start" style="min-width:120px;">✓ Cambiar ahora</button>
-            <button type="button" id="btnCancelSwitch" class="btn-stop">✕ Mantener actual</button>
-        </div>
-    </section>
-
-    <main class="triple-candles">
-        <article class="candle-card prev">
-            <div class="c-tag">Vela anterior (t-1)</div>
-            <div class="c-color" id="prevColor">--</div>
-            <div class="c-meta" id="prevOHLC">O: -- • C: --</div>
-        </article>
-        <article class="candle-card cur">
-            <div class="c-tag">En formación (t)</div>
-            <div class="c-color" id="curColor">--</div>
-            <div class="c-meta" id="curDelta">Δ: --</div>
-        </article>
-        <article class="candle-card next">
-            <div class="c-tag">Siguiente (t+1)</div>
-            <div class="c-color" id="nextColor">ESPERAR</div>
-            <div class="c-meta" id="nextIntent">Conf: -- • --</div>
-        </article>
-    </main>
-
+    <!-- 6. Gráfico de velas -->
     <section class="panel chart-panel">
         <div class="panel-head">
             <span>🕯️ Estructura y velas (histórico 120)</span>
@@ -121,6 +147,7 @@
         <div class="engine-reason" id="engineReason">Motor Auto-AI Quant en espera. Sin ajustes manuales de RSI ni pesos.</div>
     </section>
 
+    <!-- 7. Radar rotativo -->
     <section class="panel radar-panel">
         <div class="panel-head">
             <span>📡 Radar Rotativo (Chile / OTC)</span>
@@ -134,13 +161,7 @@
         </div>
     </section>
 
-    <section class="panel metrics-grid" aria-label="Estadísticas reales de predicción">
-        <div class="metric-box"><span class="m-lbl">Acierto</span><span class="m-val ok" id="statWins">0</span></div>
-        <div class="metric-box"><span class="m-lbl">Fallo</span><span class="m-val err" id="statLosses">0</span></div>
-        <div class="metric-box"><span class="m-lbl">Doji</span><span class="m-val doji" id="statDoji">0</span></div>
-        <div class="metric-box"><span class="m-lbl">% Acierto</span><span class="m-val" id="statWinrate">0%</span></div>
-    </section>
-
+    <!-- 8. Rendimiento e historial -->
     <section class="panel perf-panel">
         <div class="panel-head">
             <span>📊 Rendimiento por activo</span>
@@ -190,14 +211,14 @@
             <button type="button" id="btnCheckUpdate" class="btn-mini">↻ Verificar</button>
             <button type="button" id="btnPurgeCache" class="btn-mini">🧹 Limpiar caché</button>
         </div>
-        <div class="version-text" id="versionStatusText">Versión instalada: v2.1.1</div>
+        <div class="version-text" id="versionStatusText">Versión instalada: v2.2.0</div>
         <div class="install-tip" id="installTip" hidden>Abre el menú ⋮ de Chrome → Instalar aplicación.</div>
     </section>
 
     <footer class="app-credits">
-        <strong>Predictor de velas Pro v2.1.1</strong> • Motor Auto-AI Quant autónomo • Horario Chile/OTC
+        <strong>Predictor de velas Pro v2.2.0</strong> • Motor Auto-AI Quant autónomo • Horario Chile/OTC
     </footer>
 </div>
-<script src="app.js?v=2.1.1"></script>
+<script src="app.js?v=2.2.0"></script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-const APP_VERSION = 'v2.1.1';
+const APP_VERSION = 'v2.2.0';
 const KEY_TD = 'pvp_td_key_v2';
 const KEY_PAIR = 'pvp_pair_v2';
 const KEY_TF = 'pvp_tf_v2';
@@ -10,21 +10,17 @@ const KEY_ALERTS = 'pvp_alerts_v2';
 const MAX_REQ_PER_MIN = 8;
 let apiRequestTimestamps = [];
 
-// Lista verificada sin duplicados
+// Sugerencia manual: actualizar como máximo cada 60 segundos (1 min)
+const SUGGEST_COOLDOWN_MS = 60000;
+let lastSuggestUpdateAt = 0;
+
 const WATCHLIST = [
-    'USD/ARS',
-    'USD/ZAR',
-    'USD/BOB',
-    'USD/MXN',
-    'USD/TRY',
-    'USD/BDT',
-    'USD/VND',
-    'EUR/USD'
+    'USD/ARS', 'USD/ZAR', 'USD/BOB', 'USD/MXN',
+    'USD/TRY', 'USD/BDT', 'USD/VND', 'EUR/USD'
 ];
 
 const TIMEFRAMES = ['1min', '5min', '15min', '1h'];
 
-// Horario bancario local de referencia (America/Santiago, Chile) y estado OTC
 const PAIR_MARKET_META = {
     'EUR/USD': { label: 'FX Global', localBankStart: 0, localBankEnd: 24, alwaysFx: true },
     'USD/MXN': { label: 'México', localBankStart: 10, localBankEnd: 17, alwaysFx: false },
@@ -44,13 +40,9 @@ let radarTimer = null;
 let clockTimer = null;
 let confirmTimer = null;
 let nextConfirmTimer = null;
-let latestCandles = [];
-let pendingPrediction = null;
 let deferredInstallPrompt = null;
 let audioCtx = null;
-let suggestedSwitchTimer = null;
 let suggestedSwitchTarget = null;
-let suggestedSwitchRemaining = 0;
 let radarCursor = 0;
 const radarCache = {};
 
@@ -86,8 +78,7 @@ function getChileHourInfo() {
         }).formatToParts(now);
         const wd = parts.find(p => p.type === 'weekday')?.value || 'Mon';
         const hr = parseInt(parts.find(p => p.type === 'hour')?.value || '12', 10);
-        const isWeekend = (wd === 'Sat' || wd === 'Sun');
-        return { isWeekend, hr };
+        return { isWeekend: (wd === 'Sat' || wd === 'Sun'), hr };
     } catch (e) {
         const now = new Date();
         return { isWeekend: now.getDay() === 0 || now.getDay() === 6, hr: now.getHours() };
@@ -97,48 +88,24 @@ function getChileHourInfo() {
 function getMarketStatus(pair) {
     const meta = PAIR_MARKET_META[pair] || { label: 'FX', localBankStart: 0, localBankEnd: 24, alwaysFx: true };
     const { isWeekend, hr } = getChileHourInfo();
-    if (isWeekend) {
-        return { state: 'OTC', cls: 'otc', text: `OTC (Fin de semana • ${meta.label})` };
-    }
-    if (meta.alwaysFx) {
-        return { state: 'ABIERTO', cls: 'open', text: `ABIERTO (FX 24/5)` };
-    }
-    let inBank = false;
-    if (meta.localBankStart < meta.localBankEnd) {
-        inBank = hr >= meta.localBankStart && hr < meta.localBankEnd;
-    } else {
-        inBank = hr >= meta.localBankStart || hr < meta.localBankEnd;
-    }
-    if (inBank) {
-        return { state: 'ABIERTO', cls: 'open', text: `ABIERTO (Banca ${meta.label})` };
-    }
-    return { state: 'OTC', cls: 'otc', text: `OTC / Fuera banca ${meta.label}` };
+    if (isWeekend) return { state: 'OTC', cls: 'otc', text: `OTC (Fin de semana • ${meta.label})` };
+    if (meta.alwaysFx) return { state: 'ABIERTO', cls: 'open', text: `ABIERTO (FX 24/5)` };
+    const inBank = meta.localBankStart < meta.localBankEnd
+        ? (hr >= meta.localBankStart && hr < meta.localBankEnd)
+        : (hr >= meta.localBankStart || hr < meta.localBankEnd);
+    return inBank
+        ? { state: 'ABIERTO', cls: 'open', text: `ABIERTO (Banca ${meta.label})` }
+        : { state: 'OTC', cls: 'otc', text: `OTC / Fuera banca ${meta.label}` };
 }
 
-function loadKey() {
-    try { return (localStorage.getItem(KEY_TD) || '').trim(); } catch (e) { return ''; }
-}
-function saveKey(k) {
-    try { k ? localStorage.setItem(KEY_TD, k.trim()) : localStorage.removeItem(KEY_TD); } catch (e) {}
-}
-function loadTrades() {
-    try { return JSON.parse(localStorage.getItem(KEY_TRADES) || '[]'); } catch (e) { return []; }
-}
-function saveTrades(list) {
-    try { localStorage.setItem(KEY_TRADES, JSON.stringify(list.slice(0, 200))); } catch (e) {}
-}
-function loadCycles() {
-    try { return JSON.parse(localStorage.getItem(KEY_CYCLES) || '[]'); } catch (e) { return []; }
-}
-function saveCycles(list) {
-    try { localStorage.setItem(KEY_CYCLES, JSON.stringify(list.slice(0, 30))); } catch (e) {}
-}
-function loadAlertsEnabled() {
-    try { return localStorage.getItem(KEY_ALERTS) !== '0'; } catch (e) { return true; }
-}
-function saveAlertsEnabled(v) {
-    try { localStorage.setItem(KEY_ALERTS, v ? '1' : '0'); } catch (e) {}
-}
+function loadKey() { try { return (localStorage.getItem(KEY_TD) || '').trim(); } catch (e) { return ''; } }
+function saveKey(k) { try { k ? localStorage.setItem(KEY_TD, k.trim()) : localStorage.removeItem(KEY_TD); } catch (e) {} }
+function loadTrades() { try { return JSON.parse(localStorage.getItem(KEY_TRADES) || '[]'); } catch (e) { return []; } }
+function saveTrades(list) { try { localStorage.setItem(KEY_TRADES, JSON.stringify(list.slice(0, 200))); } catch (e) {} }
+function loadCycles() { try { return JSON.parse(localStorage.getItem(KEY_CYCLES) || '[]'); } catch (e) { return []; } }
+function saveCycles(list) { try { localStorage.setItem(KEY_CYCLES, JSON.stringify(list.slice(0, 30))); } catch (e) {} }
+function loadAlertsEnabled() { try { return localStorage.getItem(KEY_ALERTS) !== '0'; } catch (e) { return true; } }
+function saveAlertsEnabled(v) { try { localStorage.setItem(KEY_ALERTS, v ? '1' : '0'); } catch (e) {} }
 
 function archiveCurrentCycle(reason) {
     if (!activeCycleStartedAt) return;
@@ -154,13 +121,7 @@ function archiveCurrentCycle(reason) {
     });
     const cycles = loadCycles();
     cycles.unshift({
-        cycleId: sessionId,
-        pair,
-        tf,
-        wins,
-        losses,
-        doji,
-        pending,
+        cycleId: sessionId, pair, tf, wins, losses, doji, pending,
         startedAt: activeCycleStartedAt,
         endedAt: new Date().toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour12: false }),
         reason
@@ -204,9 +165,7 @@ function playDiscreteAlert(color) {
         osc.connect(gain); gain.connect(audioCtx.destination);
         osc.start(); osc.stop(audioCtx.currentTime + 0.18);
     } catch (e) {}
-    if (navigator.vibrate) {
-        try { navigator.vibrate(60); } catch (e) {}
-    }
+    if (navigator.vibrate) { try { navigator.vibrate(60); } catch (e) {} }
 }
 
 function setConnStatus(ok, text) {
@@ -227,9 +186,7 @@ function calcEMA(values, period) {
     if (!values.length) return [];
     const k = 2 / (period + 1);
     const out = [values[0]];
-    for (let i = 1; i < values.length; i++) {
-        out.push(values[i] * k + out[i - 1] * (1 - k));
-    }
+    for (let i = 1; i < values.length; i++) out.push(values[i] * k + out[i - 1] * (1 - k));
     return out;
 }
 
@@ -246,8 +203,7 @@ function calcRSI(closes, period = 14) {
         ag = (ag * (period - 1) + Math.max(0, d)) / period;
         al = (al * (period - 1) + Math.max(0, -d)) / period;
     }
-    if (al === 0) return 100;
-    return 100 - 100 / (1 + ag / al);
+    return al === 0 ? 100 : 100 - 100 / (1 + ag / al);
 }
 
 function calcATR(candles, period = 14) {
@@ -269,7 +225,6 @@ function classifyCandleColor(c) {
     return c.close >= c.open ? 'VERDE' : 'ROJA';
 }
 
-// Motor autónomo Auto-AI Quant
 function runAutonomousEngine(candles, tf) {
     const n = candles.length;
     const closes = candles.map(c => c.close);
@@ -282,12 +237,10 @@ function runAutonomousEngine(candles, tf) {
     const rsi = calcRSI(closes, 14);
     const atr = calcATR(candles, 14);
 
-    const emaFast = ema9[n - 1];
-    const emaMid = ema21[n - 1];
-    const emaSlow = ema50[n - 1];
-
+    const emaFast = ema9[n - 1], emaMid = ema21[n - 1], emaSlow = ema50[n - 1];
     const spreadPct = Math.abs(emaFast - emaSlow) / Math.max(1e-9, last.close) * 100;
     const atrPct = (atr / Math.max(1e-9, last.close)) * 100;
+
     let regime = 'Rango lateral';
     if (atrPct > 0.16) regime = 'Alta volatilidad';
     else if (spreadPct > 0.08 && emaFast > emaMid && emaMid > emaSlow) regime = 'Tendencia alcista';
@@ -312,7 +265,6 @@ function runAutonomousEngine(candles, tf) {
     const hi = Math.max(...win.map(c => c.high));
     const lo = Math.min(...win.map(c => c.low));
     const pos = (last.close - lo) / Math.max(1e-9, hi - lo);
-
     const range = Math.max(1e-9, last.high - last.low);
     const upperWick = last.high - Math.max(last.open, last.close);
     const lowerWick = Math.min(last.open, last.close) - last.low;
@@ -336,27 +288,16 @@ function runAutonomousEngine(candles, tf) {
 
     let nextColor = 'ESPERAR';
     if (dirtyMarket) {
-        nextColor = 'ESPERAR';
-        intent = 'Mercado sucio / Dojis';
-        reasons.push(`${dojiCount} Dojis en 12 velas`);
-    } else if (score >= 16) {
-        nextColor = 'VERDE';
-    } else if (score <= -16) {
-        nextColor = 'ROJA';
-    } else {
-        nextColor = 'ESPERAR';
-        intent = 'Compresión / Pausa';
-    }
+        nextColor = 'ESPERAR'; intent = 'Mercado sucio / Dojis'; reasons.push(`${dojiCount} Dojis en 12 velas`);
+    } else if (score >= 16) nextColor = 'VERDE';
+    else if (score <= -16) nextColor = 'ROJA';
+    else { nextColor = 'ESPERAR'; intent = 'Compresión / Pausa'; }
 
     const quality = dirtyMarket ? 'Riesgo alto' : (rawConf >= 72 ? 'Alta' : 'Moderada');
     const scoreAttractive = (dirtyMarket ? 0 : rawConf) + (regime.includes('Tendencia') ? 14 : 0) + (intent.includes('Rechazo') ? 8 : 0);
 
     return {
-        nextColor,
-        intent,
-        confidence: rawConf,
-        regime,
-        quality,
+        nextColor, intent, confidence: rawConf, regime, quality,
         attractiveScore: scoreAttractive,
         reason: reasons.slice(0, 3).join(' • ') || 'Lectura equilibrada'
     };
@@ -369,12 +310,8 @@ async function fetchCandles(symbol, interval, outputsize, apiKey) {
     const text = await res.text();
     let data;
     try { data = JSON.parse(text); } catch (e) { throw new Error('Respuesta no JSON'); }
-    if (!res.ok || data.status === 'error' || data.code) {
-        throw new Error(data.message || `HTTP ${res.status}`);
-    }
-    if (!Array.isArray(data.values) || data.values.length < 15) {
-        throw new Error('Velas insuficientes');
-    }
+    if (!res.ok || data.status === 'error' || data.code) throw new Error(data.message || `HTTP ${res.status}`);
+    if (!Array.isArray(data.values) || data.values.length < 15) throw new Error('Velas insuficientes');
     return [...data.values].reverse().map(v => ({
         time: v.datetime,
         open: Number(v.open),
@@ -430,6 +367,30 @@ function drawChart(candles, pair, tf) {
     if (meta) meta.textContent = `${pair} • ${tf} • ${last.close.toFixed(dec)}`;
 }
 
+// Dibuja la proporción real del cuerpo y mecha dentro del mini-recuadro visual
+function applyMiniCandleVisual(bodyId, wickId, candle) {
+    const bodyEl = document.getElementById(bodyId);
+    const wickEl = document.getElementById(wickId);
+    if (!bodyEl || !wickEl || !candle) return;
+    const range = Math.max(1e-9, candle.high - candle.low);
+    const stageH = 42; // px útiles dentro del recuadro de 52px
+    const padTop = 5;
+
+    const bodyTopPrice = Math.max(candle.open, candle.close);
+    const bodyBotPrice = Math.min(candle.open, candle.close);
+
+    const wickTopPx = padTop;
+    const wickH = stageH;
+    const bodyTopPx = padTop + ((candle.high - bodyTopPrice) / range) * stageH;
+    const rawBodyH = ((bodyTopPrice - bodyBotPrice) / range) * stageH;
+    const bodyH = Math.max(4, Math.min(stageH, rawBodyH));
+
+    wickEl.style.top = `${wickTopPx.toFixed(1)}px`;
+    wickEl.style.height = `${wickH.toFixed(1)}px`;
+    bodyEl.style.top = `${Math.min(padTop + stageH - bodyH, Math.max(padTop, bodyTopPx)).toFixed(1)}px`;
+    bodyEl.style.height = `${bodyH.toFixed(1)}px`;
+}
+
 function updateTripleCards(candles, pred) {
     const prev = candles[candles.length - 2] || candles[candles.length - 1];
     const cur = candles[candles.length - 1];
@@ -439,13 +400,21 @@ function updateTripleCards(candles, pred) {
     const curCol = classifyCandleColor(cur);
     const nextCol = pred.nextColor;
 
-    const prevCard = document.querySelector('.candle-card.prev');
-    const curCard = document.querySelector('.candle-card.cur');
-    const nextCard = document.querySelector('.candle-card.next');
+    document.getElementById('cardPrev').className = 'candle-card prev ' + prevCol.toLowerCase();
+    document.getElementById('cardCur').className = 'candle-card cur ' + curCol.toLowerCase();
+    document.getElementById('cardNext').className = 'candle-card next ' + (nextCol === 'VERDE' ? 'bull' : (nextCol === 'ROJA' ? 'bear' : 'doji'));
 
-    prevCard.className = 'candle-card prev ' + prevCol.toLowerCase();
-    curCard.className = 'candle-card cur ' + curCol.toLowerCase();
-    nextCard.className = 'candle-card next ' + (nextCol === 'VERDE' ? 'bull' : (nextCol === 'ROJA' ? 'bear' : 'doji'));
+    applyMiniCandleVisual('prevBody', 'prevWick', prev);
+    applyMiniCandleVisual('curBody', 'curWick', cur);
+
+    // Tamaño proyectado visual para la vela siguiente según confianza
+    const nBody = document.getElementById('nextBody');
+    const nWick = document.getElementById('nextWick');
+    if (nBody && nWick) {
+        const h = Math.max(12, Math.min(34, Math.round((pred.confidence / 100) * 34)));
+        nBody.style.height = `${h}px`;
+        nBody.style.top = `${Math.round((52 - h) / 2)}px`;
+    }
 
     document.getElementById('prevColor').textContent = prevCol;
     document.getElementById('prevOHLC').textContent = `O:${prev.open.toFixed(dec)} C:${prev.close.toFixed(dec)}`;
@@ -465,27 +434,47 @@ function updateTripleCards(candles, pred) {
     document.getElementById('liveClosedInfo').textContent = `Último cierre real (t): ${prev.close.toFixed(dec)} (${prev.time || '--'})`;
 }
 
-function evaluateTradesWithClosedCandle(pair, tf, closedCandle) {
-    if (!closedCandle) return;
+// CORRECCIÓN: evalúa todas las operaciones pendientes cuya vela de referencia (refTime) ya quedó atrás
+function evaluateTradesFromCandles(pair, tf, candles) {
+    if (!Array.isArray(candles) || candles.length < 2) return;
+    const byTime = new Map();
+    candles.forEach((c, idx) => byTime.set(c.time, { candle: c, idx }));
+
     let trades = loadTrades();
     let changed = false;
+
     trades = trades.map(t => {
         if (t.status !== 'PENDIENTE') return t;
         if (t.pair !== pair || t.tf !== tf) return t;
-        if (t.targetTime !== closedCandle.time) return t;
-        const entry = Number(t.refClose || 0);
-        const close = Number(closedCandle.close || 0);
+
+        const refEntry = byTime.get(t.refTime);
+        if (!refEntry) return t;
+
+        // Si ya existe al menos 1 vela después de refTime, evaluamos contra la siguiente vela cerrada
+        const targetIdx = refEntry.idx + 1;
+        if (targetIdx >= candles.length - 1) {
+            // La vela objetivo todavía se está formando (es la última del arreglo)
+            return t;
+        }
+
+        const closedTarget = candles[targetIdx];
+        const entry = Number(t.refClose || refEntry.candle.close || 0);
+        const close = Number(closedTarget.close || 0);
         if (!entry || !close) return t;
+
         const delta = close - entry;
         const diffPct = Math.abs(delta / entry) * 100;
         const dojiCut = ({ '1min': 0.0025, '5min': 0.0045, '15min': 0.007, '1h': 0.012 })[tf] || 0.0045;
+
         let status = 'FALLO';
         if (diffPct < dojiCut) status = 'DOJI';
         else if (t.predictedColor === 'VERDE' && close > entry) status = 'ACIERTO';
         else if (t.predictedColor === 'ROJA' && close < entry) status = 'ACIERTO';
+
         changed = true;
-        return { ...t, status, evalClose: close, delta };
+        return { ...t, status, targetTime: closedTarget.time, evalClose: close, delta };
     });
+
     if (changed) {
         saveTrades(trades);
         renderStatsAndPerf();
@@ -535,38 +524,26 @@ function renderStatsAndPerf() {
         histList.innerHTML = trades.slice(0, 20).map(t => {
             const dec = Number(t.refClose || 0) < 10 ? 5 : 2;
             const dTxt = typeof t.delta === 'number' ? ` (${t.delta >= 0 ? '+' : ''}${t.delta.toFixed(dec)})` : '';
-            return `<div class="hist-item"><span><strong>${t.predictedColor}</strong> [${t.status}] • ${t.pair} (${t.tf})${dTxt}</span><span>${t.targetTime || '--'}</span></div>`;
+            return `<div class="hist-item"><span><strong>${t.predictedColor}</strong> [${t.status}] • ${t.pair} (${t.tf})${dTxt}</span><span>${t.targetTime || t.refTime || '--'}</span></div>`;
         }).join('');
     }
 }
 
-function cancelSuggestedSwitch(noteText = '') {
-    if (suggestedSwitchTimer) {
-        clearInterval(suggestedSwitchTimer);
-        suggestedSwitchTimer = null;
-    }
+function hideSuggestedSwitch() {
     suggestedSwitchTarget = null;
-    suggestedSwitchRemaining = 0;
     const banner = document.getElementById('suggestSwitchBanner');
     if (banner) banner.hidden = true;
-    if (noteText) {
-        const sn = document.getElementById('sessionNote');
-        if (sn) sn.textContent = noteText;
-    }
 }
 
 function applySuggestedSwitch() {
     if (!suggestedSwitchTarget) return;
     const { pair, tf } = suggestedSwitchTarget;
-    cancelSuggestedSwitch();
+    hideSuggestedSwitch();
 
-    // Archiva y aísla el ciclo saliente antes de cambiar
     stopAnalysisSession(`Ciclo anterior archivado y aislado. Cambiado a ${pair} (${tf}).`);
 
-    const pairSel = document.getElementById('pairSelect');
-    const tfSel = document.getElementById('tfSelect');
-    if (pairSel) pairSel.value = pair;
-    if (tfSel) tfSel.value = tf;
+    document.getElementById('pairSelect').value = pair;
+    document.getElementById('tfSelect').value = tf;
     localStorage.setItem(KEY_PAIR, pair);
     localStorage.setItem(KEY_TF, tf);
 
@@ -578,34 +555,23 @@ function applySuggestedSwitch() {
     startAnalysisSession();
 }
 
-function triggerSuggestedSwitch(candidate, currentPair, currentScore) {
+// Sugerencia MANUAL y NO invasiva: sin cuenta regresiva, y solo se actualiza cada 1 minuto
+function maybeShowSuggestedSwitch(candidate, currentPair, currentScore) {
     if (!candidate || candidate.pair === currentPair) return;
-    if (suggestedSwitchTarget && suggestedSwitchTarget.pair === candidate.pair && suggestedSwitchTarget.tf === candidate.tf) return;
-    if (suggestedSwitchTimer) clearInterval(suggestedSwitchTimer);
+    const now = Date.now();
+    if (now - lastSuggestUpdateAt < SUGGEST_COOLDOWN_MS) return;
 
+    lastSuggestUpdateAt = now;
     suggestedSwitchTarget = { pair: candidate.pair, tf: candidate.tf };
-    suggestedSwitchRemaining = 15;
 
     const banner = document.getElementById('suggestSwitchBanner');
-    const cd = document.getElementById('suggestCountdown');
     const body = document.getElementById('suggestBody');
-    if (banner) banner.hidden = false;
-    if (cd) cd.textContent = `${suggestedSwitchRemaining}s`;
     if (body) {
-        body.textContent = `Sugerencia: ${candidate.pair} (${candidate.tf}) • ${candidate.state} • ${candidate.color} ${candidate.conf}% supera a ${currentPair} (Δ +${Math.round(candidate.score - currentScore)} pts). Si no cancelas, cambiará automáticamente al llegar a 0s.`;
+        body.textContent = `⚡ ${candidate.pair} (${candidate.tf}) • ${candidate.color} ${candidate.conf}% (+${Math.round(candidate.score - currentScore)} pts vs ${currentPair})`;
     }
-    playDiscreteAlert(candidate.color === 'VERDE' ? 'VERDE' : 'ROJA');
-
-    suggestedSwitchTimer = setInterval(() => {
-        suggestedSwitchRemaining -= 1;
-        if (cd) cd.textContent = `${Math.max(0, suggestedSwitchRemaining)}s`;
-        if (suggestedSwitchRemaining <= 0) {
-            applySuggestedSwitch();
-        }
-    }, 1000);
+    if (banner) banner.hidden = false;
 }
 
-// Radar rotativo: 1 consulta por turno, respetando el límite de 8 req/min de Twelve Data
 async function scanWatchlistStep() {
     const key = loadKey();
     const radarEl = document.getElementById('radarList');
@@ -619,10 +585,7 @@ async function scanWatchlistStep() {
         return;
     }
 
-    // Reserva margen de 2 peticiones cuando el ciclo principal está activo
-    if (!canCallApi(running ? 2 : 0)) {
-        return;
-    }
+    if (!canCallApi(running ? 2 : 0)) return;
 
     const pair = WATCHLIST[radarCursor % WATCHLIST.length];
     radarCursor += 1;
@@ -632,13 +595,8 @@ async function scanWatchlistStep() {
         const candles = await fetchCandles(pair, tf, 60, key);
         const pred = runAutonomousEngine(candles, tf);
         radarCache[pair] = {
-            pair,
-            tf,
-            state: st.state,
-            cls: st.cls,
-            text: st.text,
-            color: pred.nextColor,
-            conf: pred.confidence,
+            pair, tf, state: st.state, cls: st.cls, text: st.text,
+            color: pred.nextColor, conf: pred.confidence,
             score: pred.attractiveScore + (st.state === 'ABIERTO' ? 18 : 0)
         };
     } catch (e) {
@@ -660,7 +618,7 @@ async function scanWatchlistStep() {
     if (top && top.score >= 0) {
         document.getElementById('suggestionBadge').textContent = `Mejor radar: ${top.pair} (${top.tf})`;
         if (running && curEntry && curEntry.score >= 0 && top.pair !== curPair && top.score >= curEntry.score + 12) {
-            triggerSuggestedSwitch(top, curPair, curEntry.score);
+            maybeShowSuggestedSwitch(top, curPair, curEntry.score);
         }
     }
 
@@ -704,13 +662,15 @@ async function runCycleForSession(mySessionId) {
     try {
         const candles = await fetchCandles(pair, tf, 120, key);
         if (!running || mySessionId !== sessionId) return;
-        latestCandles = candles;
+
+        // Evaluamos primero cualquier predicción pendiente con las velas reales ya cerradas
+        evaluateTradesFromCandles(pair, tf, candles);
+
         const pred = runAutonomousEngine(candles, tf);
         drawChart(candles, pair, tf);
         updateTripleCards(candles, pred);
         setConnStatus(true, `Activo • ${pair} (${tf})`);
 
-        // Actualiza la caché del radar para el activo actual sin gastar otra petición
         radarCache[pair] = {
             pair, tf, state: mkt.state, cls: mkt.cls, text: mkt.text,
             color: pred.nextColor, conf: pred.confidence,
@@ -718,9 +678,6 @@ async function runCycleForSession(mySessionId) {
         };
 
         const last = candles[candles.length - 1];
-        const prev = candles[candles.length - 2];
-        evaluateTradesWithClosedCandle(pair, tf, prev);
-
         if (pred.nextColor === 'VERDE' || pred.nextColor === 'ROJA') {
             if (pred.confidence >= 75) playDiscreteAlert(pred.nextColor);
             const trades = loadTrades();
@@ -739,44 +696,12 @@ async function runCycleForSession(mySessionId) {
                 saveTrades(trades);
                 renderStatsAndPerf();
             }
-            pendingPrediction = { pair, tf, refTime: last.time, refClose: last.close };
         }
 
-        // Confirmación real al cierre t y t+1 sin sobreescribir refClose
         const sec = tfSeconds(tf);
         const remMs = (sec - (Math.floor(Date.now() / 1000) % sec)) * 1000;
-        const waitCloseMs = Math.max(2500, remMs + 2400);
-
-        confirmTimer = setTimeout(async () => {
-            if (!running || mySessionId !== sessionId) return;
-            if (!canCallApi(0)) return;
-            try {
-                const updated = await fetchCandles(pair, tf, 60, key);
-                if (!running || mySessionId !== sessionId) return;
-                const closedT = updated[updated.length - 2] || updated[updated.length - 1];
-                evaluateTradesWithClosedCandle(pair, tf, closedT);
-                const trades = loadTrades().map(t =>
-                    (pendingPrediction && t.pair === pair && t.tf === tf && t.refTime === pendingPrediction.refTime && t.status === 'PENDIENTE' && !t.targetTime)
-                        ? { ...t, targetTime: updated[updated.length - 1].time }
-                        : t
-                );
-                saveTrades(trades);
-                renderStatsAndPerf();
-            } catch (e) {}
-        }, waitCloseMs);
-
-        nextConfirmTimer = setTimeout(async () => {
-            if (!running || mySessionId !== sessionId) return;
-            if (!canCallApi(0)) return;
-            try {
-                const updated2 = await fetchCandles(pair, tf, 60, key);
-                if (!running || mySessionId !== sessionId) return;
-                const closedT1 = updated2[updated2.length - 2] || updated2[updated2.length - 1];
-                evaluateTradesWithClosedCandle(pair, tf, closedT1);
-            } catch (e) {}
-        }, waitCloseMs + sec * 1000 + 2000);
-
-        pollTimer = setTimeout(() => runCycleForSession(mySessionId), Math.min(28000, Math.max(10000, remMs)));
+        const nextDelay = Math.min(28000, Math.max(10000, remMs));
+        pollTimer = setTimeout(() => runCycleForSession(mySessionId), nextDelay);
     } catch (err) {
         setConnStatus(false, 'Error API');
         document.getElementById('sessionNote').textContent = `Error: ${err.message}`;
@@ -789,7 +714,6 @@ function startAnalysisSession() {
     sessionId += 1;
     activeCycleStartedAt = new Date().toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour12: false });
     running = true;
-    pendingPrediction = null;
     document.getElementById('btnStartAnalysis').disabled = true;
     document.getElementById('btnStopAnalysis').disabled = false;
     document.getElementById('sessionNote').textContent = `Análisis aislado iniciado (#${sessionId} • ${document.getElementById('pairSelect').value} • ${document.getElementById('tfSelect').value}).`;
@@ -797,12 +721,9 @@ function startAnalysisSession() {
 }
 
 function stopAnalysisSession(reason = 'Análisis detenido por el usuario.') {
-    if (running) {
-        archiveCurrentCycle(reason);
-    }
+    if (running) archiveCurrentCycle(reason);
     running = false;
     sessionId += 1;
-    pendingPrediction = null;
     clearSessionTimers();
     document.getElementById('btnStartAnalysis').disabled = false;
     document.getElementById('btnStopAnalysis').disabled = true;
@@ -814,9 +735,15 @@ function startClock() {
     const tick = () => {
         const tf = document.getElementById('tfSelect').value;
         const sec = tfSeconds(tf);
-        const rem = sec - (Math.floor(Date.now() / 1000) % sec);
+        const elapsed = Math.floor(Date.now() / 1000) % sec;
+        const rem = sec - elapsed;
         document.getElementById('candleTimer').textContent =
             `${String(Math.floor(rem / 60)).padStart(2, '0')}:${String(rem % 60).padStart(2, '0')}`;
+
+        // Actualiza barra visual de progreso de la vela en formación
+        const pBar = document.getElementById('curProgressBar');
+        if (pBar) pBar.style.width = `${Math.min(100, Math.round((elapsed / sec) * 100))}%`;
+
         pruneApiWindow();
     };
     tick();
@@ -893,13 +820,11 @@ window.addEventListener('DOMContentLoaded', () => {
 
     document.getElementById('btnStartAnalysis').addEventListener('click', startAnalysisSession);
     document.getElementById('btnStopAnalysis').addEventListener('click', () => {
-        cancelSuggestedSwitch();
+        hideSuggestedSwitch();
         stopAnalysisSession();
     });
     document.getElementById('btnConfirmSwitch')?.addEventListener('click', applySuggestedSwitch);
-    document.getElementById('btnCancelSwitch')?.addEventListener('click', () => {
-        cancelSuggestedSwitch('Cambio sugerido cancelado. Se mantiene el activo actual.');
-    });
+    document.getElementById('btnCancelSwitch')?.addEventListener('click', hideSuggestedSwitch);
 
     document.getElementById('btnAlertToggle').addEventListener('click', () => {
         const next = !loadAlertsEnabled();
@@ -909,11 +834,8 @@ window.addEventListener('DOMContentLoaded', () => {
     });
 
     document.getElementById('pairSelect').addEventListener('change', (e) => {
-        if (running) {
-            stopAnalysisSession('Ciclo anterior archivado por cambio de activo. Pulsa Comenzar análisis.');
-        } else {
-            document.getElementById('sessionNote').textContent = `Activo cambiado a ${e.target.value}. Ciclo previo aislado.`;
-        }
+        if (running) stopAnalysisSession('Ciclo anterior archivado por cambio de activo. Pulsa Comenzar análisis.');
+        else document.getElementById('sessionNote').textContent = `Activo cambiado a ${e.target.value}. Ciclo previo aislado.`;
         localStorage.setItem(KEY_PAIR, e.target.value);
         const st = getMarketStatus(e.target.value);
         document.getElementById('livePairName').textContent = e.target.value;
@@ -922,11 +844,8 @@ window.addEventListener('DOMContentLoaded', () => {
     });
 
     document.getElementById('tfSelect').addEventListener('change', (e) => {
-        if (running) {
-            stopAnalysisSession('Ciclo anterior archivado por cambio de temporalidad. Pulsa Comenzar análisis.');
-        } else {
-            document.getElementById('sessionNote').textContent = `Temporalidad cambiada a ${e.target.value}. Ciclo previo aislado.`;
-        }
+        if (running) stopAnalysisSession('Ciclo anterior archivado por cambio de temporalidad. Pulsa Comenzar análisis.');
+        else document.getElementById('sessionNote').textContent = `Temporalidad cambiada a ${e.target.value}. Ciclo previo aislado.`;
         localStorage.setItem(KEY_TF, e.target.value);
         startClock();
     });
@@ -965,7 +884,7 @@ window.addEventListener('DOMContentLoaded', () => {
     });
 
     if (radarTimer) clearInterval(radarTimer);
-    radarTimer = setInterval(scanWatchlistStep, 18000);
+    radarTimer = setInterval(scanWatchlistStep, 20000);
 
     if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('./sw.js').catch(() => {});

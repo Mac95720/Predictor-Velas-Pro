@@ -1,7 +1,7 @@
 {
   "name": "Predictor de velas Pro",
   "short_name": "Predictor Pro",
-  "description": "Plataforma autónoma de predicción de velas con escáner rotativo multi-activo respetando límites de Twelve Data, horario de Chile/OTC, aislamiento de ciclos y estadística real.",
+  "description": "Plataforma autónoma de predicción de velas con sugerencia manual cada 1 min, velas visuales en vivo, horario de Chile/OTC y estadística real.",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#0b0816",
