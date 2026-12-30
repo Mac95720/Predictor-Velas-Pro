@@ -5,13 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <meta name="theme-color" content="#1e1b4b">
     <meta name="mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <title>Predictor de velas Pro</title>
+    <title>Predictor Pro - Onda</title>
     <link rel="manifest" href="manifest.json">
     <link rel="icon" type="image/svg+xml" href="icon.svg">
-    <link rel="apple-touch-icon" href="icon.svg">
-    <link rel="stylesheet" href="styles.css?v=2.7.0">
+    <link rel="stylesheet" href="styles.css?v=2.7.0b">
 </head>
 <body>
 <div class="bg-orbs" aria-hidden="true">
@@ -23,9 +20,9 @@
 <div class="app-shell">
     <header class="topbar">
         <div class="brand">
-            <img src="icon.svg" alt="Predictor de velas Pro" class="brand-icon">
+            <img src="icon.svg" alt="Predictor Pro - Onda" class="brand-icon">
             <div>
-                <div class="brand-title">Predictor Pro <span class="badge-v">v2.7</span></div>
+                <div class="brand-title">Predictor Pro <span class="badge-v">v2.7·B</span></div>
                 <div class="brand-sub">
                     <span class="pulse-ring" id="statusRing"><span class="pulse-dot"></span></span>
                     <span id="connStatusText">Listo para jugar</span>
@@ -37,69 +34,52 @@
 
     <section class="gate-banner wait" id="opportunityGateBanner">
         <div class="gate-top">
-            <div class="gate-main" id="opportunityGateText">📡 Evaluando oportunidades (≥ 60%)...</div>
-            <div class="threshold-chips" role="group" aria-label="Umbral mínimo de confianza">
-                <button type="button" class="th-chip" data-th="55">55%</button>
-                <button type="button" class="th-chip active" data-th="60">60%</button>
-                <button type="button" class="th-chip" data-th="65">65%</button>
-                <button type="button" class="th-chip" data-th="70">70%</button>
+            <div>
+                <div class="gate-main" id="opportunityGateText">📡 Evaluando oportunidades reales...</div>
+                <div class="gate-sub" id="opportunityGateSub">Verificando pares cada 1 min según tu umbral.</div>
+            </div>
+            <div class="gate-meta-col">
+                <span class="gate-countdown" id="suggestCountdown">60s</span>
+                <button type="button" class="btn-gate-switch" id="btnGateSwitch" hidden>Cambiar →</button>
             </div>
         </div>
-        <div class="gate-sub" id="opportunityGateSub">Sin señal ≥ 60% en el par activo. Escaneando radar...</div>
-        <div class="gate-action-row" id="gateSuggestionRow">
-            <span class="gate-scan-meta" id="gateScanMeta">Scan en 01:00 • Radar: 8 pares</span>
-            <div class="gate-btns">
-                <button type="button" id="btnQuickSwitch" class="btn-chip-ok" hidden>Cambiar</button>
-                <button type="button" id="btnToggleTop3" class="btn-chip-ghost" hidden>Top 3</button>
-            </div>
-        </div>
-        <div class="top3-drawer" id="top3Drawer" hidden></div>
     </section>
 
-    <main class="pulse-stage" id="pulseStage">
-        <article class="side-pill prev" id="cardPrev">
-            <div class="c-tag">Prev</div>
-            <div class="mini-candle-stage" id="prevStage">
-                <div class="mini-candle-wick" id="prevWick" style="height: 44px; top: 8px;"></div>
-                <div class="mini-candle-body" id="prevBody" style="height: 22px; top: 19px;"></div>
+    <main class="ribbon-stage" id="kineticStage">
+        <div class="ribbon-top">
+            <div class="ribbon-node prev" id="cardPrev">
+                <span class="r-lbl">⏪ Anterior</span>
+                <span class="r-val" id="prevColor">--</span>
+                <span class="r-sub" id="prevOHLC">C:--</span>
             </div>
-            <div class="c-color" id="prevColor">--</div>
-            <div class="c-meta" id="prevOHLC">C:--</div>
-        </article>
+            <div class="ribbon-core" id="pulseTunnelCard">
+                <span class="r-lbl">🌊 Onda en vivo</span>
+                <span class="r-val" id="radarCenterStatus">ACTIVO</span>
+                <span class="r-sub"><span id="curDelta">Δ: --</span> • <span id="curProgressPct">0%</span></span>
+            </div>
+            <div class="ribbon-node next" id="cardNext">
+                <span class="r-lbl">🎯 Probable</span>
+                <span class="r-val" id="nextColor">ESPERAR</span>
+                <span class="r-sub" id="nextIntent">--%</span>
+            </div>
+        </div>
 
-        <article class="pulse-center-card" id="pulseCenterCard">
-            <div class="pulse-head">
-                <span class="c-tag">En curso</span>
-                <span class="pulse-badge" id="pulseBadge">NEUTRO</span>
+        <div class="wave-deck" id="waveDeck" aria-hidden="true">
+            <svg class="wave-svg" viewBox="0 0 480 68" preserveAspectRatio="none">
+                <path class="wave-path-back" d="M0,38 Q60,12 120,38 T240,38 T360,38 T480,38" fill="none" stroke-width="4" stroke-linecap="round"/>
+                <path class="wave-path-front" d="M0,38 Q40,62 80,38 T160,38 T240,38 T320,38 T400,38 T480,38" fill="none" stroke-width="3" stroke-linecap="round"/>
+            </svg>
+            <div class="wave-pills">
+                <span class="w-pill" id="prevBody"></span>
+                <span class="w-pill" id="prevWick"></span>
+                <span class="w-pill" id="nextBody"></span>
+                <span class="w-pill" id="nextWick"></span>
             </div>
-            <div class="pulse-candle-box" id="pulseCandleBox">
-                <div class="ghost-close-line" id="ghostCloseLine" title="Cierre previo"></div>
-                <div class="pulse-wick" id="pulseWick"></div>
-                <div class="pulse-body" id="pulseBody"></div>
-            </div>
-            <div class="pulse-delta" id="curDelta">Δ: --</div>
-            <div class="magnet-bar-wrap" title="Presión magnética ALZA / BAJA">
-                <span class="magnet-lbl">↓</span>
-                <div class="magnet-track">
-                    <div class="magnet-center"></div>
-                    <div class="magnet-needle" id="magnetNeedle" style="left: 50%;"></div>
-                </div>
-                <span class="magnet-lbl">↑</span>
-            </div>
-            <div class="progress-track" title="Avance de la vela actual">
-                <div class="progress-fill" id="curProgressBar" style="width: 0%;"></div>
-            </div>
-        </article>
+        </div>
 
-        <article class="side-pill next" id="cardNext">
-            <div class="c-tag">Proyección</div>
-            <div class="mini-candle-stage" id="nextStage">
-                <div class="mini-candle-wick dashed" id="nextWick" style="height: 40px; top: 10px;"></div>
-                <div class="mini-candle-body dashed" id="nextBody" style="height: 24px; top: 18px;"></div>
-            </div>
-            <div class="c-color" id="nextColor">ESPERAR</div>
-            <div class="c-meta" id="nextIntent">--%</div>
-        </article>
+        <div class="progress-track">
+            <div class="progress-fill" id="curProgressBar" style="width: 0%;"></div>
+        </div>
     </main>
 
     <div class="game-toast" id="gameToast" hidden>🎉 ¡Acierto!</div>
@@ -118,25 +98,17 @@
         <div class="session-controls">
             <button type="button" id="btnStartAnalysis" class="btn-start">▶ Comenzar</button>
             <button type="button" id="btnStopAnalysis" class="btn-stop" disabled>⏹ Parar</button>
-            <button type="button" id="btnAlertToggle" class="btn-alert on" title="Sonidos arcade">🔊 Sonido: ON</button>
-            <button type="button" id="btnTestArcade" class="btn-alert" title="Probar sonidos arcade">🕹️ Test</button>
+            <button type="button" id="btnAlertToggle" class="btn-alert on">🔊 Sonido: ON</button>
+            <button type="button" id="btnTestArcade" class="btn-alert">🕹️ Test</button>
         </div>
         <div class="session-note" id="sessionNote">Pulsa Comenzar. Si cambias de activo, la vela pendiente se cancela y reinicia limpio.</div>
     </section>
 
-    <section class="panel metrics-grid" aria-label="Marcador de resultados">
+    <section class="panel metrics-grid">
         <div class="metric-box win"><span class="m-lbl">🎉 Aciertos</span><span class="m-val ok" id="statWins">0</span></div>
         <div class="metric-box loss"><span class="m-lbl">😅 Fallos</span><span class="m-val err" id="statLosses">0</span></div>
         <div class="metric-box doji"><span class="m-lbl">🤝 Doji</span><span class="m-val doji" id="statDoji">0</span></div>
         <div class="metric-box rate"><span class="m-lbl">🏆 Precisión</span><span class="m-val" id="statWinrate">0%</span></div>
-    </section>
-
-    <section class="suggest-pill-bar" id="suggestSwitchBanner" hidden>
-        <div class="suggest-pill-text" id="suggestBody">⚡ Sugerencia: --</div>
-        <div class="suggest-pill-actions">
-            <button type="button" id="btnConfirmSwitch" class="btn-chip-ok">Cambiar</button>
-            <button type="button" id="btnCancelSwitch" class="btn-chip-x" title="Ocultar">✕</button>
-        </div>
     </section>
 
     <section class="panel selector-bar">
@@ -155,7 +127,7 @@
                         <option value="EUR/JPY">EUR/JPY</option>
                         <option value="GBP/JPY">GBP/JPY</option>
                     </optgroup>
-                    <optgroup label="LatAm y Emergentes (OTC / Banca)">
+                    <optgroup label="LatAm y Emergentes">
                         <option value="USD/CLP">USD/CLP (Chile)</option>
                         <option value="USD/BRL">USD/BRL (Brasil)</option>
                         <option value="USD/MXN">USD/MXN (México)</option>
@@ -180,10 +152,25 @@
                 </select>
             </div>
         </div>
+
+        <div class="threshold-row">
+            <div class="threshold-head">
+                <label for="thresholdRange">🎯 Umbral mínimo de oportunidad</label>
+                <span class="threshold-val" id="thresholdValueLabel">60%</span>
+            </div>
+            <input type="range" id="thresholdRange" min="50" max="85" step="5" value="60">
+            <div class="threshold-presets">
+                <button type="button" class="preset-btn" data-th="55">55%</button>
+                <button type="button" class="preset-btn active" data-th="60">60%</button>
+                <button type="button" class="preset-btn" data-th="70">70%</button>
+                <button type="button" class="preset-btn" data-th="75">75%</button>
+            </div>
+        </div>
+
         <div class="regime-strip">
             <span class="regime-chip" id="regimeBadge">Clima: --</span>
             <span class="regime-chip" id="qualityBadge">Calidad: --</span>
-            <span class="regime-chip" id="suggestionBadge">Radar: 8 pares · 1m</span>
+            <span class="regime-chip" id="suggestionBadge">Top radar: --</span>
         </div>
     </section>
 
@@ -199,36 +186,15 @@
     </section>
 
     <details class="api-details" open>
-        <summary class="api-summary">📡 Radar multi-activo (1m) <span class="quota-pill inline-q" id="quotaPill">0/8 req/min</span></summary>
+        <summary class="api-summary">📡 Radar de activos <span class="quota-pill inline-q" id="quotaPill">0/8 req/min</span></summary>
         <section class="panel api-panel">
             <div class="panel-head">
-                <span id="radarFilterTitle">Mejores oportunidades (filtro ≥ 60%)</span>
+                <span>Mejores oportunidades (revisión cada 1 min)</span>
                 <button type="button" id="btnScanNow" class="btn-mini">↻ Escanear</button>
             </div>
             <div class="radar-list" id="radarList">
                 <div class="brand-sub">Conecta Twelve Data para ver el ranking.</div>
             </div>
-        </section>
-    </details>
-
-    <details class="api-details">
-        <summary class="api-summary">📊 Historial y rendimiento (<span id="histCount">0</span>)</summary>
-        <section class="panel api-panel">
-            <div class="panel-head">
-                <span>Por activo</span>
-                <span id="bestAssetTag">Mejor: --</span>
-            </div>
-            <div class="perf-list" id="perfList"><div class="brand-sub">Sin cierres evaluados aún.</div></div>
-            <div class="panel-head" style="margin-top:10px;">
-                <span>Últimas jugadas</span>
-                <button type="button" id="btnClearHistory" class="btn-mini">Limpiar</button>
-            </div>
-            <div class="hist-list" id="histList"><div class="brand-sub">Sin evaluaciones registradas.</div></div>
-            <div class="panel-head" style="margin-top:10px;">
-                <span>Ciclos archivados</span>
-                <span id="cyclesCount">0 ciclos</span>
-            </div>
-            <div class="hist-list" id="cyclesList"><div class="brand-sub">Sin ciclos archivados.</div></div>
         </section>
     </details>
 
@@ -244,23 +210,10 @@
         </section>
     </details>
 
-    <details class="api-details">
-        <summary class="api-summary">📲 App Android y caché (v2.7.0)</summary>
-        <section class="panel api-panel">
-            <div class="install-actions">
-                <button type="button" id="btnInstallApp" class="btn-install">Instalar App</button>
-                <button type="button" id="btnCheckUpdate" class="btn-mini">↻ Verificar</button>
-                <button type="button" id="btnPurgeCache" class="btn-mini">🧹 Limpiar caché</button>
-            </div>
-            <div class="version-text" id="versionStatusText">Versión instalada: v2.7.0</div>
-            <div class="install-tip" id="installTip" hidden>Abre el menú ⋮ de Chrome → Instalar aplicación.</div>
-        </section>
-    </details>
-
     <footer class="app-credits">
-        <strong>Predictor de velas Pro v2.7.0</strong> • Pulsómetro de Vela Viva + Radar 1m
+        <strong>Predictor Pro v2.7.0-B</strong> • Cinta de Onda Viva + Radar 1m
     </footer>
 </div>
-<script src="app.js?v=2.7.0"></script>
+<script src="app.js?v=2.7.0b"></script>
 </body>
 </html>

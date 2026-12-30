@@ -1,7 +1,7 @@
 {
-  "name": "Predictor de velas Pro",
-  "short_name": "Predictor Pro",
-  "description": "v2.7.0: banner accionable con selector de umbral (55/60/65/70%), Top 3 y Fallback, scan cada 1 min, y Pulsómetro de Vela Viva.",
+  "name": "Predictor Pro - Onda",
+  "short_name": "Predictor Onda",
+  "description": "v2.7.0-B: sugerencia visible arriba cada 1 min, umbral configurable (50%-85%), Cinta de Onda Viva.",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#0f172a",
