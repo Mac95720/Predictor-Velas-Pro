@@ -1,5 +1,4 @@
-const APP_VERSION = 'v2.5.0';
-const KEY_SKIN = 'pvp_skin_v24';
+const APP_VERSION = 'v2.6.0';
 const KEY_TD = 'pvp_td_key_v2';
 const KEY_PAIR = 'pvp_pair_v2';
 const KEY_TF = 'pvp_tf_v2';
@@ -48,13 +47,6 @@ let running = false, sessionId = 0, activeCycleStartedAt = null, lastSeenCandleT
 let pollTimer = null, radarTimer = null, clockTimer = null, toastTimer = null;
 let deferredInstallPrompt = null, audioCtx = null, suggestedSwitchTarget = null, radarCursor = 0;
 const radarCache = {};
-let currentSkin = 'candles', lastLiveColor = null, lastFlipSoundAt = 0;
-
-const SKIN_GLYPHS = {
-    rockets: { bull: '🚀', bear: '☄️', doji: '🛸', wait: '🛰️' },
-    coins:   { bull: '🪙', bear: '🔻', doji: '⚖️', wait: '🎰' },
-    mascots: { bull: '😄', bear: '😰', doji: '😐', wait: '🧐' }
-};
 
 function tfSeconds(tf) { return ({ '1min': 60, '5min': 300, '15min': 900, '1h': 3600 })[tf] || 300; }
 function formatPrice(pair, val) {
@@ -102,7 +94,6 @@ function playGameSound(kind) {
             playTone(659.25, 0.09, 0.10, 'square', 0.065);
             playTone(783.99, 0.18, 0.12, 'square', 0.07);
             playTone(1046.50, 0.29, 0.30, 'triangle', 0.13);
-            speakArcadePhrase('You win!');
             if (navigator.vibrate) navigator.vibrate([45, 30, 60]);
         } else if (kind === 'LOSS') {
             playTone(392.00, 0.00, 0.14, 'sawtooth', 0.065);
@@ -355,25 +346,45 @@ function applyMiniCandleVisual(bodyId, wickId, candle) {
     bodyEl.style.top = `${Math.min(padTop + stageH - bodyH, Math.max(padTop, bodyTopPx)).toFixed(1)}px`;
     bodyEl.style.height = `${bodyH.toFixed(1)}px`;
 }
+function updateOpportunityGate(pred, pair) {
+    const banner = document.getElementById('opportunityGateBanner');
+    const mainEl = document.getElementById('opportunityGateText');
+    const subEl = document.getElementById('opportunityGateSub');
+    const qualified = pred && pred.confidence >= 60 && (pred.nextColor === 'VERDE' || pred.nextColor === 'ROJA');
+    if (!banner || !mainEl || !subEl) return;
+    if (qualified) {
+        banner.className = 'gate-banner go';
+        mainEl.textContent = `✅ Oportunidad real en ${pair}: ${pred.nextColor} (${pred.confidence}%)`;
+        subEl.textContent = `Cumple el umbral ≥ 60% • ${pred.intent}`;
+    } else {
+        banner.className = 'gate-banner wait';
+        mainEl.textContent = `⏸️ Por el momento no hay activos con oportunidades reales de acertar (≥ 60%)`;
+        subEl.textContent = `${pair} en ${pred ? pred.confidence : 0}% • Mejor esperar o revisar el radar.`;
+    }
+    return qualified;
+}
 function updateTripleCards(candles, pred, pair) {
     const prev = candles[candles.length - 2] || candles[candles.length - 1], cur = candles[candles.length - 1];
-    const prevCol = classifyCandleColor(prev), curCol = classifyCandleColor(cur), nextCol = pred.nextColor;
+    const prevCol = classifyCandleColor(prev), curCol = classifyCandleColor(cur);
+    const qualified = updateOpportunityGate(pred, pair);
+    const nextCol = qualified ? pred.nextColor : 'ESPERAR';
     document.getElementById('cardPrev').className = 'candle-card prev ' + prevCol.toLowerCase();
-    document.getElementById('cardCur').className = 'candle-card cur ' + curCol.toLowerCase();
-    document.getElementById('cardNext').className = 'candle-card next ' + (nextCol === 'VERDE' ? 'bull' : (nextCol === 'ROJA' ? 'bear' : 'doji'));
+    const centerCard = document.getElementById('radarCenterCard');
+    if (centerCard) centerCard.className = 'radar-center-card ' + (curCol === 'ROJA' ? 'bear' : 'bull');
+    const nextCard = document.getElementById('cardNext');
+    nextCard.className = 'candle-card next ' + (qualified ? (nextCol === 'VERDE' ? 'bull' : 'bear') : 'doji gated');
     applyMiniCandleVisual('prevBody', 'prevWick', prev);
-    applyMiniCandleVisual('curBody', 'curWick', cur);
     document.getElementById('prevColor').textContent = prevCol;
     document.getElementById('prevOHLC').textContent = `C:${formatPrice(pair, prev.close)}`;
     const delta = cur.close - cur.open;
-    document.getElementById('curColor').textContent = curCol;
-    document.getElementById('curDelta').textContent = `${delta >= 0 ? '+' : ''}${formatPrice(pair, delta)}`;
+    const radarStatus = document.getElementById('radarCenterStatus');
+    if (radarStatus) radarStatus.textContent = curCol === 'VERDE' ? 'RADAR ↑' : (curCol === 'ROJA' ? 'RADAR ↓' : 'ESPERANDO');
+    document.getElementById('curDelta').textContent = `Δ: ${delta >= 0 ? '+' : ''}${formatPrice(pair, delta)}`;
     document.getElementById('nextColor').textContent = nextCol;
-    document.getElementById('nextIntent').textContent = `${pred.confidence}% • ${pred.intent}`;
-    updateFigureGlyphs(prevCol, curCol, nextCol);
+    document.getElementById('nextIntent').textContent = qualified ? `${pred.confidence}% • ${pred.intent}` : `${pred.confidence}% (<60%)`;
     document.getElementById('regimeBadge').textContent = `Clima: ${pred.regime}`;
-    document.getElementById('qualityBadge').textContent = `Calidad: ${pred.quality}`;
-    document.getElementById('engineReason').textContent = `💡 ${pred.reason}`;
+    document.getElementById('qualityBadge').textContent = qualified ? `Calidad: ${pred.quality}` : 'Calidad: Baja (<60%)';
+    document.getElementById('engineReason').textContent = qualified ? `💡 ${pred.reason}` : `⏸️ Sin señal ≥60% (${pred.reason}). Mejor esperar.`;
     document.getElementById('livePrice').textContent = formatPrice(pair, cur.close);
     document.getElementById('liveClosedInfo').textContent = `Cierre previo: ${formatPrice(pair, prev.close)}`;
 }
@@ -459,7 +470,28 @@ async function scanWatchlistStep() {
         document.getElementById('suggestionBadge').textContent = `Top radar: ${top.pair}`;
         if (running && curEntry && curEntry.score >= 0 && top.pair !== curPair && top.score >= curEntry.score + 12) maybeShowSuggestedSwitch(top, curPair, curEntry.score);
     }
-    radarEl.innerHTML = results.map((r, idx) => `<div class="radar-item${idx === 0 && r.score >= 0 ? ' best' : ''}"><span><strong>${idx + 1}. ${r.pair}</strong> <span class="tag-${r.cls}">[${r.state}]</span></span><span>${r.color} ${r.conf ? r.conf + '%' : ''}</span></div>`).join('');
+    const qualifiedList = results.filter(r => r.score >= 0 && r.conf >= 60 && (r.color === 'VERDE' || r.color === 'ROJA'));
+    const gateBanner = document.getElementById('opportunityGateBanner');
+    const gateText = document.getElementById('opportunityGateText');
+    const gateSub = document.getElementById('opportunityGateSub');
+    if (!running && gateBanner && gateText && gateSub) {
+        if (qualifiedList.length > 0) {
+            const best = qualifiedList[0];
+            gateBanner.className = 'gate-banner go';
+            gateText.textContent = `✅ Oportunidad detectada: ${best.pair} (${best.color} ${best.conf}%)`;
+            gateSub.textContent = `${qualifiedList.length} activo(s) sobre 60% en el radar.`;
+        } else {
+            gateBanner.className = 'gate-banner wait';
+            gateText.textContent = '⏸️ Por el momento no hay activos con oportunidades reales de acertar';
+            gateSub.textContent = 'Ningún par evaluado supera el 60% de confianza.';
+        }
+    }
+    radarEl.innerHTML = results.map((r, idx) => {
+        const isQual = r.score >= 0 && r.conf >= 60 && (r.color === 'VERDE' || r.color === 'ROJA');
+        const cls = idx === 0 && isQual ? ' best' : (!isQual && r.score >= 0 ? ' low' : '');
+        const label = r.conf ? (isQual ? `${r.color} ${r.conf}%` : `Esperar (${r.conf}%)`) : '--';
+        return `<div class="radar-item${cls}"><span><strong>${idx + 1}. ${r.pair}</strong> <span class="tag-${r.cls}">[${r.state}]</span></span><span>${label}</span></div>`;
+    }).join('');
 }
 function clearSessionTimers() { if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; } }
 async function runCycleForSession(mySessionId) {
@@ -479,7 +511,7 @@ async function runCycleForSession(mySessionId) {
         drawChart(candles, pair, tf); updateTripleCards(candles, pred, pair);
         setConnStatus(true, `Jugando • ${pair}`);
         if (isNewCandle) { triggerCarouselAnimation(); playGameSound('SHIFT'); }
-        if (pred.nextColor === 'VERDE' || pred.nextColor === 'ROJA') {
+        if (pred.confidence >= 60 && (pred.nextColor === 'VERDE' || pred.nextColor === 'ROJA')) {
             const trades = loadTrades();
             if (!trades.some(t => t.pair === pair && t.tf === tf && t.refTime === latestCandle.time)) {
                 trades.unshift({ cycleId: mySessionId, pair, tf, predictedColor: pred.nextColor, confidence: pred.confidence, refClose: latestCandle.close, refTime: latestCandle.time, targetTime: null, status: 'PENDIENTE' });
@@ -494,7 +526,7 @@ async function runCycleForSession(mySessionId) {
     }
 }
 function startAnalysisSession() {
-    clearSessionTimers(); sessionId += 1; lastSeenCandleTime = null; lastLiveColor = null;
+    clearSessionTimers(); sessionId += 1; lastSeenCandleTime = null; 
     activeCycleStartedAt = new Date().toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour12: false });
     running = true; getAudioCtx();
     document.getElementById('btnStartAnalysis').disabled = true; document.getElementById('btnStopAnalysis').disabled = false;
@@ -504,7 +536,7 @@ function startAnalysisSession() {
 function stopAnalysisSession(reason = 'Análisis en pausa.') {
     purgePendingTrades();
     if (running) archiveCurrentCycle(reason);
-    running = false; lastSeenCandleTime = null; lastLiveColor = null; sessionId += 1; clearSessionTimers();
+    running = false; lastSeenCandleTime = null;  sessionId += 1; clearSessionTimers();
     document.getElementById('btnStartAnalysis').disabled = false; document.getElementById('btnStopAnalysis').disabled = true;
     document.getElementById('sessionNote').textContent = reason;
 }
@@ -545,10 +577,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const alertsOn = loadAlertsEnabled(), alertBtn = document.getElementById('btnAlertToggle');
     alertBtn.classList.toggle('on', alertsOn); alertBtn.textContent = alertsOn ? '🔊 Sonido: ON' : '🔇 Sonido: OFF';
 
-    try { applySkin(localStorage.getItem(KEY_SKIN) || 'candles'); } catch (e) { applySkin('candles'); }
-    document.querySelectorAll('.skin-btn').forEach(btn => {
-        btn.addEventListener('click', () => { applySkin(btn.dataset.skin); showGameToast(`Estilo cambiado a ${btn.textContent.trim()}`, 'info'); });
-    });
+
 
     startClock(); renderStatsAndPerf(); renderCycles(); scanWatchlistStep(); initPwa();
     const pair = document.getElementById('pairSelect').value, mkt = getMarketStatus(pair);

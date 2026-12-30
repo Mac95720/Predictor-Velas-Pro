@@ -11,7 +11,7 @@
     <link rel="manifest" href="manifest.json">
     <link rel="icon" type="image/svg+xml" href="icon.svg">
     <link rel="apple-touch-icon" href="icon.svg">
-    <link rel="stylesheet" href="styles.css?v=2.4.0">
+    <link rel="stylesheet" href="styles.css?v=2.6.0">
 </head>
 <body>
 <div class="bg-orbs" aria-hidden="true">
@@ -25,7 +25,7 @@
         <div class="brand">
             <img src="icon.svg" alt="Predictor de velas Pro" class="brand-icon">
             <div>
-                <div class="brand-title">Predictor Pro <span class="badge-v">v2.5</span></div>
+                <div class="brand-title">Predictor Pro <span class="badge-v">v2.6</span></div>
                 <div class="brand-sub">
                     <span class="pulse-ring" id="statusRing"><span class="pulse-dot"></span></span>
                     <span id="connStatusText">Listo para jugar</span>
@@ -35,35 +35,31 @@
         <div class="timer-pill" id="candleTimer">--:--</div>
     </header>
 
-    <!-- Selector rápido de figura/personaje -->
-    <div class="skin-switcher" role="group" aria-label="Estilo de figuras">
-        <button type="button" class="skin-btn active" data-skin="candles">🕯️ Velas</button>
-        <button type="button" class="skin-btn" data-skin="rockets">🚀 Cohetes</button>
-        <button type="button" class="skin-btn" data-skin="coins">🪙 Monedas</button>
-        <button type="button" class="skin-btn" data-skin="mascots">👾 Mascotas</button>
-    </div>
+    <section class="gate-banner wait" id="opportunityGateBanner">
+        <div class="gate-main" id="opportunityGateText">📡 Evaluando oportunidades reales (umbral ≥ 60%)...</div>
+        <div class="gate-sub" id="opportunityGateSub">Si ningún par supera 60%, te avisaré que conviene esperar.</div>
+    </section>
 
-    <!-- 1. Escenario lúdico de velas/figuras con efecto carrusel al cerrar -->
-    <main class="triple-candles" id="tripleCandlesStage">
+    <main class="dual-radar-stage" id="dualRadarStage">
         <article class="candle-card prev" id="cardPrev">
-            <div class="c-tag">⏪ Pasada</div>
+            <div class="c-tag">⏪ Vela anterior</div>
             <div class="mini-candle-stage" id="prevStage">
-                <div class="mini-candle-wick" id="prevWick" style="height: 38px; top: 7px;"></div>
-                <div class="mini-candle-body" id="prevBody" style="height: 20px; top: 16px;"></div>
-                <div class="figure-glyph" id="prevGlyph" aria-hidden="true">🕯️</div>
+                <div class="mini-candle-wick" id="prevWick" style="height: 44px; top: 8px;"></div>
+                <div class="mini-candle-body" id="prevBody" style="height: 22px; top: 19px;"></div>
             </div>
             <div class="c-color" id="prevColor">--</div>
             <div class="c-meta" id="prevOHLC">O:-- C:--</div>
         </article>
 
-        <article class="candle-card cur" id="cardCur">
-            <div class="c-tag">⚡ Ahora</div>
-            <div class="mini-candle-stage forming" id="curStage">
-                <div class="mini-candle-wick" id="curWick" style="height: 40px; top: 6px;"></div>
-                <div class="mini-candle-body pulse-bar" id="curBody" style="height: 22px; top: 15px;"></div>
-                <div class="figure-glyph live-glyph" id="curGlyph" aria-hidden="true">⚡</div>
+        <article class="radar-center-card" id="radarCenterCard">
+            <div class="c-tag">📡 Vela actual en formación</div>
+            <div class="radar-sweep-box" aria-hidden="true">
+                <div class="radar-ring r1"></div>
+                <div class="radar-ring r2"></div>
+                <div class="radar-sweep"></div>
+                <div class="radar-blip" id="radarBlip"></div>
             </div>
-            <div class="c-color" id="curColor">--</div>
+            <div class="radar-status" id="radarCenterStatus">ESPERANDO</div>
             <div class="c-meta" id="curDelta">Δ: --</div>
             <div class="progress-track" title="Avance de la vela actual">
                 <div class="progress-fill" id="curProgressBar" style="width: 0%;"></div>
@@ -71,11 +67,10 @@
         </article>
 
         <article class="candle-card next" id="cardNext">
-            <div class="c-tag">🎯 Próxima</div>
+            <div class="c-tag">🎯 Futura probable</div>
             <div class="mini-candle-stage" id="nextStage">
-                <div class="mini-candle-wick dashed" id="nextWick" style="height: 36px; top: 8px;"></div>
-                <div class="mini-candle-body dashed" id="nextBody" style="height: 22px; top: 15px;"></div>
-                <div class="figure-glyph" id="nextGlyph" aria-hidden="true">🎯</div>
+                <div class="mini-candle-wick dashed" id="nextWick" style="height: 40px; top: 10px;"></div>
+                <div class="mini-candle-body dashed" id="nextBody" style="height: 24px; top: 18px;"></div>
             </div>
             <div class="c-color" id="nextColor">ESPERAR</div>
             <div class="c-meta" id="nextIntent">--%</div>
@@ -182,7 +177,7 @@
         <summary class="api-summary">📡 Radar de activos (Chile / OTC) <span class="quota-pill inline-q" id="quotaPill">0/8 req/min</span></summary>
         <section class="panel api-panel">
             <div class="panel-head">
-                <span>Mejores oportunidades</span>
+                <span>Mejores oportunidades (filtro ≥ 60%)</span>
                 <button type="button" id="btnScanNow" class="btn-mini">↻ Siguiente</button>
             </div>
             <div class="radar-list" id="radarList">
@@ -225,22 +220,22 @@
     </details>
 
     <details class="api-details">
-        <summary class="api-summary">📲 App Android y caché (v2.5.0)</summary>
+        <summary class="api-summary">📲 App Android y caché (v2.6.0)</summary>
         <section class="panel api-panel">
             <div class="install-actions">
                 <button type="button" id="btnInstallApp" class="btn-install">Instalar App</button>
                 <button type="button" id="btnCheckUpdate" class="btn-mini">↻ Verificar</button>
                 <button type="button" id="btnPurgeCache" class="btn-mini">🧹 Limpiar caché</button>
             </div>
-            <div class="version-text" id="versionStatusText">Versión instalada: v2.5.0</div>
+            <div class="version-text" id="versionStatusText">Versión instalada: v2.6.0</div>
             <div class="install-tip" id="installTip" hidden>Abre el menú ⋮ de Chrome → Instalar aplicación.</div>
         </section>
     </details>
 
     <footer class="app-credits">
-        <strong>Predictor de velas Pro v2.5.0</strong> • Modo Arcade Dinámico
+        <strong>Predictor de velas Pro v2.6.0</strong> • Solo Velas + Radar Activo
     </footer>
 </div>
-<script src="app.js?v=2.4.0"></script>
+<script src="app.js?v=2.6.0"></script>
 </body>
 </html>

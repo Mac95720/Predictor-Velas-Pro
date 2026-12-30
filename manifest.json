@@ -1,7 +1,7 @@
 {
   "name": "Predictor de velas Pro",
   "short_name": "Predictor Pro",
-  "description": "Modo Arcade Dinámico v2.5.0: sonidos arcade (WIN/LOSS/DOJI), voz You win!, personajes en vivo y reinicio limpio.",
+  "description": "v2.6.0: filtro >=60% de oportunidad, solo velas (anterior + futura probable + radar central en vivo), sin voz You win! y sin recarga accidental.",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#0f172a",

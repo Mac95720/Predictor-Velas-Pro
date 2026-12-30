@@ -1,6 +1,6 @@
-# Predictor de velas Pro (v2.5.0 — Sonidos Arcade + Voz "You win!")
+# Predictor de velas Pro (v2.6.0)
 
-* **Acierto (`WIN`):** fanfarria arcade ascendente + voz sintetizada `"You win!"` (vía Web Speech API si el dispositivo lo soporta).
-* **Fallo (`LOSS`):** descenso clásico estilo *Game Over* con vibración corta.
-* **Empate / Doji (`DOJI`):** doble *ping* neutral tipo *Draw/Push*.
-* **Botón `🕹️ Test`:** rota y reproduce los 3 sonidos arcade al instante para probarlos.
+* **Filtro de oportunidad ≥ 60%:** avisa claramente cuando hay oportunidades reales y muestra un banner de espera cuando ningún par supera el 60%.
+* **Solo velas + radar central:** elimina personajes/figuras; muestra **Vela anterior**, **Radar central en movimiento** (vela actual en formación) y **Futura probable**.
+* **Sin voz "You win!":** conserva solo los sonidos arcade sintéticos (WIN/LOSS/DOJI/SHIFT) y el botón `🕹️ Test`.
+* **Menos refrescos accidentales:** `overscroll-behavior-y: none` en CSS para evitar *pull-to-refresh* accidental.
