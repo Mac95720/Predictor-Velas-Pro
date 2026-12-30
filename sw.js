@@ -1,9 +1,9 @@
-const CACHE_NAME = 'predictor-de-velas-pro-v2.6.0';
+const CACHE_NAME = 'predictor-de-velas-pro-v2.7.0';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=2.6.0',
-  './app.js?v=2.6.0',
+  './styles.css?v=2.7.0',
+  './app.js?v=2.7.0',
   './styles.css',
   './app.js',
   './manifest.json',

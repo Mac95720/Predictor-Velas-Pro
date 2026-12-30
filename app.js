@@ -1,12 +1,15 @@
-const APP_VERSION = 'v2.6.0';
+const APP_VERSION = 'v2.7.0';
 const KEY_TD = 'pvp_td_key_v2';
 const KEY_PAIR = 'pvp_pair_v2';
 const KEY_TF = 'pvp_tf_v2';
 const KEY_TRADES = 'pvp_trades_v2';
 const KEY_CYCLES = 'pvp_cycles_v2';
 const KEY_ALERTS = 'pvp_alerts_v2';
+const KEY_THRESHOLD = 'pvp_threshold_v2';
 
 const MAX_REQ_PER_MIN = 8;
+const SCAN_INTERVAL_SEC = 60;
+const ALLOWED_THRESHOLDS = [55, 60, 65, 70];
 let apiRequestTimestamps = [];
 const SUGGEST_COOLDOWN_MS = 60000;
 let lastSuggestUpdateAt = 0;
@@ -46,6 +49,8 @@ const PAIR_MARKET_META = {
 let running = false, sessionId = 0, activeCycleStartedAt = null, lastSeenCandleTime = null;
 let pollTimer = null, radarTimer = null, clockTimer = null, toastTimer = null;
 let deferredInstallPrompt = null, audioCtx = null, suggestedSwitchTarget = null, radarCursor = 0;
+let confidenceThreshold = 60, lastScanAt = 0, latestPred = null, latestCandles = null;
+let quickSwitchPair = null, top3Snapshot = [];
 const radarCache = {};
 
 function tfSeconds(tf) { return ({ '1min': 60, '5min': 300, '15min': 900, '1h': 3600 })[tf] || 300; }
@@ -53,6 +58,25 @@ function formatPrice(pair, val) {
     if (!Number.isFinite(val)) return '-.-----';
     if (pair.endsWith('/JPY') || ['USD/CLP','USD/COP','USD/ARS','USD/VND','USD/BDT'].includes(pair)) return val.toFixed(2);
     return val < 20 ? val.toFixed(5) : val.toFixed(3);
+}
+
+function loadThreshold() {
+    try {
+        const raw = parseInt(localStorage.getItem(KEY_THRESHOLD) || '60', 10);
+        return ALLOWED_THRESHOLDS.includes(raw) ? raw : 60;
+    } catch (e) { return 60; }
+}
+function saveThreshold(th) {
+    try { localStorage.setItem(KEY_THRESHOLD, String(th)); } catch (e) {}
+}
+function syncThresholdUI() {
+    document.querySelectorAll('.th-chip').forEach(btn => {
+        btn.classList.toggle('active', Number(btn.dataset.th) === confidenceThreshold);
+    });
+    const rTitle = document.getElementById('radarFilterTitle');
+    if (rTitle) rTitle.textContent = `Mejores oportunidades (filtro ≥ ${confidenceThreshold}%)`;
+    const badge = document.getElementById('suggestionBadge');
+    if (badge) badge.textContent = `Radar: ${RADAR_PRIORITY_PAIRS.length} pares · 1m`;
 }
 
 function getAudioCtx() {
@@ -73,18 +97,6 @@ function playTone(freq, startOffset, duration, type = 'sine', volume = 0.09) {
     gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
     osc.connect(gain); gain.connect(ctx.destination);
     osc.start(t); osc.stop(t + duration + 0.02);
-}
-function speakArcadePhrase(phrase) {
-    try {
-        if (!('speechSynthesis' in window)) return;
-        window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(phrase);
-        utter.lang = 'en-US';
-        utter.rate = 1.15;
-        utter.pitch = 1.25;
-        utter.volume = 0.85;
-        window.speechSynthesis.speak(utter);
-    } catch (e) {}
 }
 function playGameSound(kind) {
     if (!loadAlertsEnabled()) return;
@@ -117,38 +129,6 @@ function showGameToast(text, cls = 'info') {
     el.textContent = text; el.className = `game-toast ${cls}`; el.hidden = false;
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { el.hidden = true; }, 3200);
-}
-function triggerCarouselAnimation() {
-    const stage = document.getElementById('tripleCandlesStage');
-    if (!stage) return;
-    stage.classList.remove('shift-anim'); void stage.offsetWidth; stage.classList.add('shift-anim');
-}
-function applySkin(skin) {
-    currentSkin = ['candles', 'rockets', 'coins', 'mascots'].includes(skin) ? skin : 'candles';
-    try { localStorage.setItem(KEY_SKIN, currentSkin); } catch (e) {}
-    document.body.classList.remove('skin-candles', 'skin-rockets', 'skin-coins', 'skin-mascots');
-    document.body.classList.add(`skin-${currentSkin}`);
-    document.querySelectorAll('.skin-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.skin === currentSkin));
-}
-function updateFigureGlyphs(prevCol, curCol, nextCol) {
-    if (currentSkin === 'candles') return;
-    const set = SKIN_GLYPHS[currentSkin] || SKIN_GLYPHS.rockets;
-    const mapCol = (c) => c === 'VERDE' ? set.bull : (c === 'ROJA' ? set.bear : (c === 'DOJI' ? set.doji : set.wait));
-    const pEl = document.getElementById('prevGlyph'), cEl = document.getElementById('curGlyph'), nEl = document.getElementById('nextGlyph');
-    if (pEl) pEl.textContent = mapCol(prevCol);
-    if (cEl) {
-        cEl.textContent = mapCol(curCol);
-        if (lastLiveColor && lastLiveColor !== curCol) {
-            cEl.classList.remove('live-flip'); void cEl.offsetWidth; cEl.classList.add('live-flip');
-            const now = Date.now();
-            if (now - lastFlipSoundAt > 3500) {
-                lastFlipSoundAt = now;
-                playTone(curCol === 'VERDE' ? 660 : 380, 0, 0.08, 'sine', 0.045);
-            }
-        }
-        lastLiveColor = curCol;
-    }
-    if (nEl) nEl.textContent = mapCol(nextCol);
 }
 
 function pruneApiWindow() {
@@ -297,7 +277,7 @@ function runAutonomousEngine(candles, tf) {
     else if (score >= 16) nextColor = 'VERDE';
     else if (score <= -16) nextColor = 'ROJA';
     const quality = dirtyMarket ? 'Riesgo' : (rawConf >= 72 ? 'Alta' : 'Media');
-    return { nextColor, intent, confidence: rawConf, regime, quality, attractiveScore: (dirtyMarket ? 0 : rawConf) + (regime === 'Alcista' || regime === 'Bajista' ? 14 : 0), reason: reasons.slice(0, 3).join(' • ') || 'Ritmo parejo' };
+    return { nextColor, intent, confidence: rawConf, score, regime, quality, attractiveScore: (dirtyMarket ? 0 : rawConf) + (regime === 'Alcista' || regime === 'Bajista' ? 14 : 0), reason: reasons.slice(0, 3).join(' • ') || 'Ritmo parejo' };
 }
 async function fetchCandles(symbol, interval, outputsize, apiKey) {
     recordApiCall();
@@ -338,7 +318,7 @@ function drawChart(candles, pair, tf) {
 function applyMiniCandleVisual(bodyId, wickId, candle) {
     const bodyEl = document.getElementById(bodyId), wickEl = document.getElementById(wickId);
     if (!bodyEl || !wickEl || !candle) return;
-    const range = Math.max(1e-9, candle.high - candle.low), stageH = 44, padTop = 5;
+    const range = Math.max(1e-9, candle.high - candle.low), stageH = 40, padTop = 6;
     const bodyTopPrice = Math.max(candle.open, candle.close), bodyBotPrice = Math.min(candle.open, candle.close);
     wickEl.style.top = `${padTop}px`; wickEl.style.height = `${stageH}px`;
     const bodyTopPx = padTop + ((candle.high - bodyTopPrice) / range) * stageH;
@@ -346,45 +326,115 @@ function applyMiniCandleVisual(bodyId, wickId, candle) {
     bodyEl.style.top = `${Math.min(padTop + stageH - bodyH, Math.max(padTop, bodyTopPx)).toFixed(1)}px`;
     bodyEl.style.height = `${bodyH.toFixed(1)}px`;
 }
+function updatePulseCandle(prev, cur, pred) {
+    const card = document.getElementById('pulseCenterCard');
+    const bodyEl = document.getElementById('pulseBody');
+    const wickEl = document.getElementById('pulseWick');
+    const ghostEl = document.getElementById('ghostCloseLine');
+    const badgeEl = document.getElementById('pulseBadge');
+    const needleEl = document.getElementById('magnetNeedle');
+    if (!card || !bodyEl || !wickEl || !cur) return;
+
+    const delta = cur.close - cur.open;
+    const isBull = delta >= 0;
+    card.className = 'pulse-center-card ' + (isBull ? 'bull' : 'bear');
+    if (badgeEl) badgeEl.textContent = isBull ? 'ALZA' : 'BAJA';
+
+    const range = Math.max(1e-9, cur.high - cur.low);
+    const boxH = 54, padTop = 10;
+    const topP = Math.max(cur.open, cur.close), botP = Math.min(cur.open, cur.close);
+    const bodyTop = padTop + ((cur.high - topP) / range) * boxH;
+    const bodyH = Math.max(8, Math.min(boxH, ((topP - botP) / range) * boxH));
+    wickEl.style.top = `${padTop}px`;
+    wickEl.style.height = `${boxH}px`;
+    bodyEl.style.top = `${Math.min(padTop + boxH - bodyH, Math.max(padTop, bodyTop)).toFixed(1)}px`;
+    bodyEl.style.height = `${bodyH.toFixed(1)}px`;
+
+    if (ghostEl && prev) {
+        const ghostPos = ((cur.high - prev.close) / range) * boxH + padTop;
+        ghostEl.style.top = `${Math.min(66, Math.max(6, ghostPos)).toFixed(1)}px`;
+    }
+
+    const strength = Math.min(1, Math.abs(delta) / Math.max(1e-9, cur.close * 0.0015));
+    const beatSec = (1.9 - strength * 1.25).toFixed(2);
+    card.style.setProperty('--beat-dur', `${beatSec}s`);
+
+    if (needleEl) {
+        const rawScore = pred ? pred.score : 0;
+        const pct = Math.max(8, Math.min(92, 50 + rawScore * 0.9));
+        needleEl.style.left = `${pct.toFixed(1)}%`;
+    }
+}
+function renderTop3Drawer() {
+    const drawer = document.getElementById('top3Drawer');
+    if (!drawer) return;
+    if (!top3Snapshot.length) { drawer.innerHTML = ''; return; }
+    drawer.innerHTML = top3Snapshot.map((r, i) => {
+        const fb = r.conf < confidenceThreshold ? ' <span class="fallback-tag">Fallback</span>' : '';
+        return `<div class="top3-row"><span><strong>#${i + 1} ${r.pair}</strong> • ${r.color} ${r.conf}%${fb}</span><button type="button" class="btn-mini" onclick="switchToPair('${r.pair}')">Ir</button></div>`;
+    }).join('');
+}
 function updateOpportunityGate(pred, pair) {
     const banner = document.getElementById('opportunityGateBanner');
     const mainEl = document.getElementById('opportunityGateText');
     const subEl = document.getElementById('opportunityGateSub');
-    const qualified = pred && pred.confidence >= 60 && (pred.nextColor === 'VERDE' || pred.nextColor === 'ROJA');
-    if (!banner || !mainEl || !subEl) return;
+    const btnQuick = document.getElementById('btnQuickSwitch');
+    const btnTop3 = document.getElementById('btnToggleTop3');
+    const qualified = pred && pred.confidence >= confidenceThreshold && (pred.nextColor === 'VERDE' || pred.nextColor === 'ROJA');
+
+    const candidates = Object.values(radarCache)
+        .filter(r => r.score >= 0 && r.pair !== pair)
+        .sort((a, b) => b.score - a.score);
+    top3Snapshot = candidates.slice(0, 3);
+    const bestAlt = candidates[0] || null;
+    quickSwitchPair = bestAlt ? bestAlt.pair : null;
+
+    if (btnTop3) btnTop3.hidden = top3Snapshot.length === 0;
+    renderTop3Drawer();
+
+    if (!banner || !mainEl || !subEl) return qualified;
     if (qualified) {
         banner.className = 'gate-banner go';
-        mainEl.textContent = `✅ Oportunidad real en ${pair}: ${pred.nextColor} (${pred.confidence}%)`;
-        subEl.textContent = `Cumple el umbral ≥ 60% • ${pred.intent}`;
+        mainEl.textContent = `✅ Oportunidad en ${pair}: ${pred.nextColor} (${pred.confidence}%)`;
+        subEl.textContent = `Cumple ≥ ${confidenceThreshold}% • ${pred.intent}`;
+        if (btnQuick) btnQuick.hidden = true;
     } else {
         banner.className = 'gate-banner wait';
-        mainEl.textContent = `⏸️ Por el momento no hay activos con oportunidades reales de acertar (≥ 60%)`;
-        subEl.textContent = `${pair} en ${pred ? pred.confidence : 0}% • Mejor esperar o revisar el radar.`;
+        mainEl.textContent = `⏸️ Sin señal ≥ ${confidenceThreshold}% en ${pair}`;
+        if (bestAlt) {
+            const fbNote = bestAlt.conf < confidenceThreshold ? ' (Fallback)' : '';
+            subEl.textContent = `Mejor alternativa: ${bestAlt.pair} (${bestAlt.color} ${bestAlt.conf}%${fbNote})`;
+            if (btnQuick) {
+                btnQuick.hidden = false;
+                btnQuick.textContent = `Cambiar a ${bestAlt.pair}`;
+            }
+        } else {
+            subEl.textContent = `Esperando lecturas del radar para sugerir cambio.`;
+            if (btnQuick) btnQuick.hidden = true;
+        }
     }
     return qualified;
 }
 function updateTripleCards(candles, pred, pair) {
+    latestCandles = candles; latestPred = pred;
     const prev = candles[candles.length - 2] || candles[candles.length - 1], cur = candles[candles.length - 1];
-    const prevCol = classifyCandleColor(prev), curCol = classifyCandleColor(cur);
+    const prevCol = classifyCandleColor(prev);
     const qualified = updateOpportunityGate(pred, pair);
     const nextCol = qualified ? pred.nextColor : 'ESPERAR';
-    document.getElementById('cardPrev').className = 'candle-card prev ' + prevCol.toLowerCase();
-    const centerCard = document.getElementById('radarCenterCard');
-    if (centerCard) centerCard.className = 'radar-center-card ' + (curCol === 'ROJA' ? 'bear' : 'bull');
+    document.getElementById('cardPrev').className = 'side-pill prev ' + prevCol.toLowerCase();
     const nextCard = document.getElementById('cardNext');
-    nextCard.className = 'candle-card next ' + (qualified ? (nextCol === 'VERDE' ? 'bull' : 'bear') : 'doji gated');
+    nextCard.className = 'side-pill next ' + (qualified ? (nextCol === 'VERDE' ? 'bull' : 'bear') : 'doji gated');
     applyMiniCandleVisual('prevBody', 'prevWick', prev);
     document.getElementById('prevColor').textContent = prevCol;
     document.getElementById('prevOHLC').textContent = `C:${formatPrice(pair, prev.close)}`;
+    updatePulseCandle(prev, cur, pred);
     const delta = cur.close - cur.open;
-    const radarStatus = document.getElementById('radarCenterStatus');
-    if (radarStatus) radarStatus.textContent = curCol === 'VERDE' ? 'RADAR ↑' : (curCol === 'ROJA' ? 'RADAR ↓' : 'ESPERANDO');
     document.getElementById('curDelta').textContent = `Δ: ${delta >= 0 ? '+' : ''}${formatPrice(pair, delta)}`;
     document.getElementById('nextColor').textContent = nextCol;
-    document.getElementById('nextIntent').textContent = qualified ? `${pred.confidence}% • ${pred.intent}` : `${pred.confidence}% (<60%)`;
+    document.getElementById('nextIntent').textContent = qualified ? `${pred.confidence}% • ${pred.intent}` : `${pred.confidence}% (<${confidenceThreshold}%)`;
     document.getElementById('regimeBadge').textContent = `Clima: ${pred.regime}`;
-    document.getElementById('qualityBadge').textContent = qualified ? `Calidad: ${pred.quality}` : 'Calidad: Baja (<60%)';
-    document.getElementById('engineReason').textContent = qualified ? `💡 ${pred.reason}` : `⏸️ Sin señal ≥60% (${pred.reason}). Mejor esperar.`;
+    document.getElementById('qualityBadge').textContent = qualified ? `Calidad: ${pred.quality}` : `Calidad: <${confidenceThreshold}%`;
+    document.getElementById('engineReason').textContent = qualified ? `💡 ${pred.reason}` : `⏸️ Sin señal ≥${confidenceThreshold}% (${pred.reason}).`;
     document.getElementById('livePrice').textContent = formatPrice(pair, cur.close);
     document.getElementById('liveClosedInfo').textContent = `Cierre previo: ${formatPrice(pair, prev.close)}`;
 }
@@ -434,17 +484,24 @@ function renderStatsAndPerf() {
     if (!trades.length) histList.innerHTML = '<div class="brand-sub">Sin evaluaciones registradas.</div>';
     else histList.innerHTML = trades.slice(0, 20).map(t => `<div class="hist-item"><span><strong>${t.predictedColor}</strong> [${t.status}] • ${t.pair} (${t.tf})</span><span>${t.targetTime || t.refTime || '--'}</span></div>`).join('');
 }
-function hideSuggestedSwitch() { suggestedSwitchTarget = null; const b = document.getElementById('suggestSwitchBanner'); if (b) b.hidden = true; }
-function applySuggestedSwitch() {
-    if (!suggestedSwitchTarget) return;
-    const { pair, tf } = suggestedSwitchTarget; hideSuggestedSwitch();
+function switchToPair(pair) {
+    if (!pair || !WATCHLIST.includes(pair)) return;
+    hideSuggestedSwitch();
+    const tf = document.getElementById('tfSelect').value;
     stopAnalysisSession(`Cambiado a ${pair} (${tf}). Análisis anterior descartado.`);
-    document.getElementById('pairSelect').value = pair; document.getElementById('tfSelect').value = tf;
-    localStorage.setItem(KEY_PAIR, pair); localStorage.setItem(KEY_TF, tf);
+    document.getElementById('pairSelect').value = pair;
+    localStorage.setItem(KEY_PAIR, pair);
     const st = getMarketStatus(pair);
     document.getElementById('livePairName').textContent = pair;
     document.getElementById('marketStatusPill').className = `market-pill ${st.cls}`; document.getElementById('marketStatusPill').textContent = st.text;
+    showGameToast(`🔄 Cambiado a ${pair}`, 'info');
     startClock(); startAnalysisSession();
+}
+function hideSuggestedSwitch() { suggestedSwitchTarget = null; const b = document.getElementById('suggestSwitchBanner'); if (b) b.hidden = true; }
+function applySuggestedSwitch() {
+    if (!suggestedSwitchTarget) return;
+    const { pair } = suggestedSwitchTarget;
+    switchToPair(pair);
 }
 function maybeShowSuggestedSwitch(candidate, currentPair, currentScore) {
     if (!candidate || candidate.pair === currentPair) return;
@@ -460,6 +517,7 @@ async function scanWatchlistStep() {
     if (!key) { radarEl.innerHTML = radarPool.map(p => { const st = getMarketStatus(p); return `<div class="radar-item"><span><strong>${p}</strong></span><span class="tag-${st.cls}">${st.text}</span></div>`; }).join(''); return; }
     if (!canCallApi(running ? 2 : 0)) return;
     const pair = radarPool[radarCursor % radarPool.length]; radarCursor += 1; const st = getMarketStatus(pair);
+    lastScanAt = Date.now();
     try {
         const candles = await fetchCandles(pair, tf, 60, key), pred = runAutonomousEngine(candles, tf);
         radarCache[pair] = { pair, tf, state: st.state, cls: st.cls, text: st.text, color: pred.nextColor, conf: pred.confidence, score: pred.attractiveScore + (st.state === 'ABIERTO' ? 18 : 0) };
@@ -467,29 +525,13 @@ async function scanWatchlistStep() {
     const results = radarPool.map(p => radarCache[p] || { pair: p, tf, state: getMarketStatus(p).state, cls: getMarketStatus(p).cls, text: getMarketStatus(p).text, color: '...', conf: 0, score: -2 }).sort((a, b) => b.score - a.score);
     const top = results[0], curEntry = radarCache[curPair];
     if (top && top.score >= 0) {
-        document.getElementById('suggestionBadge').textContent = `Top radar: ${top.pair}`;
         if (running && curEntry && curEntry.score >= 0 && top.pair !== curPair && top.score >= curEntry.score + 12) maybeShowSuggestedSwitch(top, curPair, curEntry.score);
     }
-    const qualifiedList = results.filter(r => r.score >= 0 && r.conf >= 60 && (r.color === 'VERDE' || r.color === 'ROJA'));
-    const gateBanner = document.getElementById('opportunityGateBanner');
-    const gateText = document.getElementById('opportunityGateText');
-    const gateSub = document.getElementById('opportunityGateSub');
-    if (!running && gateBanner && gateText && gateSub) {
-        if (qualifiedList.length > 0) {
-            const best = qualifiedList[0];
-            gateBanner.className = 'gate-banner go';
-            gateText.textContent = `✅ Oportunidad detectada: ${best.pair} (${best.color} ${best.conf}%)`;
-            gateSub.textContent = `${qualifiedList.length} activo(s) sobre 60% en el radar.`;
-        } else {
-            gateBanner.className = 'gate-banner wait';
-            gateText.textContent = '⏸️ Por el momento no hay activos con oportunidades reales de acertar';
-            gateSub.textContent = 'Ningún par evaluado supera el 60% de confianza.';
-        }
-    }
+    if (latestPred) updateOpportunityGate(latestPred, curPair);
     radarEl.innerHTML = results.map((r, idx) => {
-        const isQual = r.score >= 0 && r.conf >= 60 && (r.color === 'VERDE' || r.color === 'ROJA');
+        const isQual = r.score >= 0 && r.conf >= confidenceThreshold && (r.color === 'VERDE' || r.color === 'ROJA');
         const cls = idx === 0 && isQual ? ' best' : (!isQual && r.score >= 0 ? ' low' : '');
-        const label = r.conf ? (isQual ? `${r.color} ${r.conf}%` : `Esperar (${r.conf}%)`) : '--';
+        const label = r.conf ? (isQual ? `${r.color} ${r.conf}%` : `Fallback (${r.conf}%)`) : '--';
         return `<div class="radar-item${cls}"><span><strong>${idx + 1}. ${r.pair}</strong> <span class="tag-${r.cls}">[${r.state}]</span></span><span>${label}</span></div>`;
     }).join('');
 }
@@ -510,8 +552,8 @@ async function runCycleForSession(mySessionId) {
         const pred = runAutonomousEngine(candles, tf);
         drawChart(candles, pair, tf); updateTripleCards(candles, pred, pair);
         setConnStatus(true, `Jugando • ${pair}`);
-        if (isNewCandle) { triggerCarouselAnimation(); playGameSound('SHIFT'); }
-        if (pred.confidence >= 60 && (pred.nextColor === 'VERDE' || pred.nextColor === 'ROJA')) {
+        if (isNewCandle) playGameSound('SHIFT');
+        if (pred.confidence >= confidenceThreshold && (pred.nextColor === 'VERDE' || pred.nextColor === 'ROJA')) {
             const trades = loadTrades();
             if (!trades.some(t => t.pair === pair && t.tf === tf && t.refTime === latestCandle.time)) {
                 trades.unshift({ cycleId: mySessionId, pair, tf, predictedColor: pred.nextColor, confidence: pred.confidence, refClose: latestCandle.close, refTime: latestCandle.time, targetTime: null, status: 'PENDIENTE' });
@@ -526,7 +568,7 @@ async function runCycleForSession(mySessionId) {
     }
 }
 function startAnalysisSession() {
-    clearSessionTimers(); sessionId += 1; lastSeenCandleTime = null; 
+    clearSessionTimers(); sessionId += 1; lastSeenCandleTime = null;
     activeCycleStartedAt = new Date().toLocaleTimeString('es-CL', { timeZone: 'America/Santiago', hour12: false });
     running = true; getAudioCtx();
     document.getElementById('btnStartAnalysis').disabled = true; document.getElementById('btnStopAnalysis').disabled = false;
@@ -536,7 +578,7 @@ function startAnalysisSession() {
 function stopAnalysisSession(reason = 'Análisis en pausa.') {
     purgePendingTrades();
     if (running) archiveCurrentCycle(reason);
-    running = false; lastSeenCandleTime = null;  sessionId += 1; clearSessionTimers();
+    running = false; lastSeenCandleTime = null; sessionId += 1; clearSessionTimers();
     document.getElementById('btnStartAnalysis').disabled = false; document.getElementById('btnStopAnalysis').disabled = true;
     document.getElementById('sessionNote').textContent = reason;
 }
@@ -546,6 +588,15 @@ function startClock() {
         const tf = document.getElementById('tfSelect').value, sec = tfSeconds(tf), elapsed = Math.floor(Date.now() / 1000) % sec, rem = sec - elapsed;
         document.getElementById('candleTimer').textContent = `${String(Math.floor(rem / 60)).padStart(2, '0')}:${String(rem % 60).padStart(2, '0')}`;
         const pBar = document.getElementById('curProgressBar'); if (pBar) pBar.style.width = `${Math.min(100, Math.round((elapsed / sec) * 100))}%`;
+
+        const scanMeta = document.getElementById('gateScanMeta');
+        if (scanMeta) {
+            const sinceSec = lastScanAt ? Math.floor((Date.now() - lastScanAt) / 1000) : SCAN_INTERVAL_SEC;
+            const scanRem = Math.max(0, SCAN_INTERVAL_SEC - (sinceSec % SCAN_INTERVAL_SEC));
+            const mm = String(Math.floor(scanRem / 60)).padStart(2, '0');
+            const ss = String(scanRem % 60).padStart(2, '0');
+            scanMeta.textContent = `Scan en ${mm}:${ss} • Radar: ${RADAR_PRIORITY_PAIRS.length} pares`;
+        }
         pruneApiWindow();
     };
     tick(); clockTimer = setInterval(tick, 1000);
@@ -568,6 +619,9 @@ function initPwa() {
     });
 }
 window.addEventListener('DOMContentLoaded', () => {
+    confidenceThreshold = loadThreshold();
+    syncThresholdUI();
+
     try {
         const p = localStorage.getItem(KEY_PAIR), t = localStorage.getItem(KEY_TF);
         if (p && WATCHLIST.includes(p)) document.getElementById('pairSelect').value = p;
@@ -577,12 +631,30 @@ window.addEventListener('DOMContentLoaded', () => {
     const alertsOn = loadAlertsEnabled(), alertBtn = document.getElementById('btnAlertToggle');
     alertBtn.classList.toggle('on', alertsOn); alertBtn.textContent = alertsOn ? '🔊 Sonido: ON' : '🔇 Sonido: OFF';
 
-
-
     startClock(); renderStatsAndPerf(); renderCycles(); scanWatchlistStep(); initPwa();
     const pair = document.getElementById('pairSelect').value, mkt = getMarketStatus(pair);
     document.getElementById('livePairName').textContent = pair;
     document.getElementById('marketStatusPill').className = `market-pill ${mkt.cls}`; document.getElementById('marketStatusPill').textContent = mkt.text;
+
+    document.querySelectorAll('.th-chip').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const val = Number(btn.dataset.th);
+            if (!ALLOWED_THRESHOLDS.includes(val)) return;
+            confidenceThreshold = val;
+            saveThreshold(val);
+            syncThresholdUI();
+            if (latestCandles && latestPred) updateTripleCards(latestCandles, latestPred, document.getElementById('pairSelect').value);
+            scanWatchlistStep();
+        });
+    });
+
+    document.getElementById('btnQuickSwitch')?.addEventListener('click', () => {
+        if (quickSwitchPair) switchToPair(quickSwitchPair);
+    });
+    document.getElementById('btnToggleTop3')?.addEventListener('click', () => {
+        const drawer = document.getElementById('top3Drawer');
+        if (drawer) drawer.hidden = !drawer.hidden;
+    });
 
     document.getElementById('btnStartAnalysis').addEventListener('click', startAnalysisSession);
     document.getElementById('btnStopAnalysis').addEventListener('click', () => { hideSuggestedSwitch(); stopAnalysisSession(); });
@@ -634,6 +706,6 @@ window.addEventListener('DOMContentLoaded', () => {
     document.getElementById('btnClearHistory').addEventListener('click', () => { saveTrades([]); renderStatsAndPerf(); });
 
     if (radarTimer) clearInterval(radarTimer);
-    radarTimer = setInterval(scanWatchlistStep, 20000);
+    radarTimer = setInterval(scanWatchlistStep, SCAN_INTERVAL_SEC * 1000);
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
 });

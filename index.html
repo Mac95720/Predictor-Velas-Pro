@@ -11,7 +11,7 @@
     <link rel="manifest" href="manifest.json">
     <link rel="icon" type="image/svg+xml" href="icon.svg">
     <link rel="apple-touch-icon" href="icon.svg">
-    <link rel="stylesheet" href="styles.css?v=2.6.0">
+    <link rel="stylesheet" href="styles.css?v=2.7.0">
 </head>
 <body>
 <div class="bg-orbs" aria-hidden="true">
@@ -25,7 +25,7 @@
         <div class="brand">
             <img src="icon.svg" alt="Predictor de velas Pro" class="brand-icon">
             <div>
-                <div class="brand-title">Predictor Pro <span class="badge-v">v2.6</span></div>
+                <div class="brand-title">Predictor Pro <span class="badge-v">v2.7</span></div>
                 <div class="brand-sub">
                     <span class="pulse-ring" id="statusRing"><span class="pulse-dot"></span></span>
                     <span id="connStatusText">Listo para jugar</span>
@@ -36,38 +36,63 @@
     </header>
 
     <section class="gate-banner wait" id="opportunityGateBanner">
-        <div class="gate-main" id="opportunityGateText">📡 Evaluando oportunidades reales (umbral ≥ 60%)...</div>
-        <div class="gate-sub" id="opportunityGateSub">Si ningún par supera 60%, te avisaré que conviene esperar.</div>
+        <div class="gate-top">
+            <div class="gate-main" id="opportunityGateText">📡 Evaluando oportunidades (≥ 60%)...</div>
+            <div class="threshold-chips" role="group" aria-label="Umbral mínimo de confianza">
+                <button type="button" class="th-chip" data-th="55">55%</button>
+                <button type="button" class="th-chip active" data-th="60">60%</button>
+                <button type="button" class="th-chip" data-th="65">65%</button>
+                <button type="button" class="th-chip" data-th="70">70%</button>
+            </div>
+        </div>
+        <div class="gate-sub" id="opportunityGateSub">Sin señal ≥ 60% en el par activo. Escaneando radar...</div>
+        <div class="gate-action-row" id="gateSuggestionRow">
+            <span class="gate-scan-meta" id="gateScanMeta">Scan en 01:00 • Radar: 8 pares</span>
+            <div class="gate-btns">
+                <button type="button" id="btnQuickSwitch" class="btn-chip-ok" hidden>Cambiar</button>
+                <button type="button" id="btnToggleTop3" class="btn-chip-ghost" hidden>Top 3</button>
+            </div>
+        </div>
+        <div class="top3-drawer" id="top3Drawer" hidden></div>
     </section>
 
-    <main class="dual-radar-stage" id="dualRadarStage">
-        <article class="candle-card prev" id="cardPrev">
-            <div class="c-tag">⏪ Vela anterior</div>
+    <main class="pulse-stage" id="pulseStage">
+        <article class="side-pill prev" id="cardPrev">
+            <div class="c-tag">Prev</div>
             <div class="mini-candle-stage" id="prevStage">
                 <div class="mini-candle-wick" id="prevWick" style="height: 44px; top: 8px;"></div>
                 <div class="mini-candle-body" id="prevBody" style="height: 22px; top: 19px;"></div>
             </div>
             <div class="c-color" id="prevColor">--</div>
-            <div class="c-meta" id="prevOHLC">O:-- C:--</div>
+            <div class="c-meta" id="prevOHLC">C:--</div>
         </article>
 
-        <article class="radar-center-card" id="radarCenterCard">
-            <div class="c-tag">📡 Vela actual en formación</div>
-            <div class="radar-sweep-box" aria-hidden="true">
-                <div class="radar-ring r1"></div>
-                <div class="radar-ring r2"></div>
-                <div class="radar-sweep"></div>
-                <div class="radar-blip" id="radarBlip"></div>
+        <article class="pulse-center-card" id="pulseCenterCard">
+            <div class="pulse-head">
+                <span class="c-tag">En curso</span>
+                <span class="pulse-badge" id="pulseBadge">NEUTRO</span>
             </div>
-            <div class="radar-status" id="radarCenterStatus">ESPERANDO</div>
-            <div class="c-meta" id="curDelta">Δ: --</div>
+            <div class="pulse-candle-box" id="pulseCandleBox">
+                <div class="ghost-close-line" id="ghostCloseLine" title="Cierre previo"></div>
+                <div class="pulse-wick" id="pulseWick"></div>
+                <div class="pulse-body" id="pulseBody"></div>
+            </div>
+            <div class="pulse-delta" id="curDelta">Δ: --</div>
+            <div class="magnet-bar-wrap" title="Presión magnética ALZA / BAJA">
+                <span class="magnet-lbl">↓</span>
+                <div class="magnet-track">
+                    <div class="magnet-center"></div>
+                    <div class="magnet-needle" id="magnetNeedle" style="left: 50%;"></div>
+                </div>
+                <span class="magnet-lbl">↑</span>
+            </div>
             <div class="progress-track" title="Avance de la vela actual">
                 <div class="progress-fill" id="curProgressBar" style="width: 0%;"></div>
             </div>
         </article>
 
-        <article class="candle-card next" id="cardNext">
-            <div class="c-tag">🎯 Futura probable</div>
+        <article class="side-pill next" id="cardNext">
+            <div class="c-tag">Proyección</div>
             <div class="mini-candle-stage" id="nextStage">
                 <div class="mini-candle-wick dashed" id="nextWick" style="height: 40px; top: 10px;"></div>
                 <div class="mini-candle-body dashed" id="nextBody" style="height: 24px; top: 18px;"></div>
@@ -158,7 +183,7 @@
         <div class="regime-strip">
             <span class="regime-chip" id="regimeBadge">Clima: --</span>
             <span class="regime-chip" id="qualityBadge">Calidad: --</span>
-            <span class="regime-chip" id="suggestionBadge">Top radar: --</span>
+            <span class="regime-chip" id="suggestionBadge">Radar: 8 pares · 1m</span>
         </div>
     </section>
 
@@ -174,11 +199,11 @@
     </section>
 
     <details class="api-details" open>
-        <summary class="api-summary">📡 Radar de activos (Chile / OTC) <span class="quota-pill inline-q" id="quotaPill">0/8 req/min</span></summary>
+        <summary class="api-summary">📡 Radar multi-activo (1m) <span class="quota-pill inline-q" id="quotaPill">0/8 req/min</span></summary>
         <section class="panel api-panel">
             <div class="panel-head">
-                <span>Mejores oportunidades (filtro ≥ 60%)</span>
-                <button type="button" id="btnScanNow" class="btn-mini">↻ Siguiente</button>
+                <span id="radarFilterTitle">Mejores oportunidades (filtro ≥ 60%)</span>
+                <button type="button" id="btnScanNow" class="btn-mini">↻ Escanear</button>
             </div>
             <div class="radar-list" id="radarList">
                 <div class="brand-sub">Conecta Twelve Data para ver el ranking.</div>
@@ -220,22 +245,22 @@
     </details>
 
     <details class="api-details">
-        <summary class="api-summary">📲 App Android y caché (v2.6.0)</summary>
+        <summary class="api-summary">📲 App Android y caché (v2.7.0)</summary>
         <section class="panel api-panel">
             <div class="install-actions">
                 <button type="button" id="btnInstallApp" class="btn-install">Instalar App</button>
                 <button type="button" id="btnCheckUpdate" class="btn-mini">↻ Verificar</button>
                 <button type="button" id="btnPurgeCache" class="btn-mini">🧹 Limpiar caché</button>
             </div>
-            <div class="version-text" id="versionStatusText">Versión instalada: v2.6.0</div>
+            <div class="version-text" id="versionStatusText">Versión instalada: v2.7.0</div>
             <div class="install-tip" id="installTip" hidden>Abre el menú ⋮ de Chrome → Instalar aplicación.</div>
         </section>
     </details>
 
     <footer class="app-credits">
-        <strong>Predictor de velas Pro v2.6.0</strong> • Solo Velas + Radar Activo
+        <strong>Predictor de velas Pro v2.7.0</strong> • Pulsómetro de Vela Viva + Radar 1m
     </footer>
 </div>
-<script src="app.js?v=2.6.0"></script>
+<script src="app.js?v=2.7.0"></script>
 </body>
 </html>
