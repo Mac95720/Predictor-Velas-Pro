@@ -1,7 +1,7 @@
 {
   "name": "Predictor Pro - Onda",
   "short_name": "Predictor Onda",
-  "description": "v2.7.0-B: sugerencia visible arriba cada 1 min, umbral configurable (50%-85%), Cinta de Onda Viva.",
+  "description": "v2.7.2-B: liquidación estricta t+1 al cierre real + historial de últimas 10 liquidaciones.",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#0f172a",

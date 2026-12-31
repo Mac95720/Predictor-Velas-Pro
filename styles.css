@@ -49,7 +49,6 @@ body {
 .gate-countdown { font-size: 0.72rem; font-weight: 900; padding: 3px 8px; border-radius: 999px; background: rgba(15,23,42,0.65); border: 1px solid var(--border); color: var(--sky); font-variant-numeric: tabular-nums; }
 .btn-gate-switch { background: linear-gradient(135deg, #22c55e, #0ea5e9); color: #fff; border: none; border-radius: 10px; padding: 6px 10px; font-size: 0.74rem; font-weight: 900; cursor: pointer; }
 
-/* Opción B: Cinta de Onda Viva horizontal */
 .ribbon-stage {
     background: linear-gradient(145deg, rgba(15, 23, 42, 0.92), rgba(30, 27, 75, 0.88));
     border: 1.5px solid rgba(56, 189, 248, 0.55);
@@ -158,3 +157,35 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .conn-banner.ok { color: #86efac; border: 1px solid rgba(74,222,128,0.45); }
 .conn-banner.err { color: #fecdd3; border: 1px solid rgba(251,113,133,0.45); }
 .app-credits { text-align: center; font-size: 0.75rem; color: var(--muted); padding: 8px 12px 18px; }
+
+/* Historial de liquidaciones t+1 */
+.history-list { display: flex; flex-direction: column; gap: 6px; max-height: 240px; overflow-y: auto; }
+.history-item {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 6px;
+    align-items: center;
+    background: rgba(15, 23, 42, 0.56);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--sky);
+    border-radius: 12px;
+    padding: 8px 10px;
+    font-size: 0.75rem;
+}
+.history-item.win { border-left-color: var(--bull); }
+.history-item.loss { border-left-color: var(--bear); }
+.history-item.doji { border-left-color: var(--doji); }
+.h-main { display: flex; flex-direction: column; gap: 2px; }
+.h-pair { font-weight: 900; color: #fff; font-size: 0.78rem; }
+.h-meta { font-size: 0.68rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.h-badge {
+    font-size: 0.68rem;
+    font-weight: 900;
+    padding: 3px 8px;
+    border-radius: 999px;
+    text-align: center;
+    white-space: nowrap;
+}
+.h-badge.win { background: rgba(74, 222, 128, 0.2); color: var(--bull); border: 1px solid rgba(74, 222, 128, 0.45); }
+.h-badge.loss { background: rgba(251, 113, 133, 0.2); color: var(--bear); border: 1px solid rgba(251, 113, 133, 0.45); }
+.h-badge.doji { background: rgba(251, 191, 36, 0.2); color: var(--doji); border: 1px solid rgba(251, 191, 36, 0.45); }

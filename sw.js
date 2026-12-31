@@ -1,9 +1,9 @@
-const CACHE_NAME = 'predictor-pro-onda-v2.7.0';
+const CACHE_NAME = 'predictor-pro-onda-v2.7.2';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=2.7.0b',
-  './app.js?v=2.7.0b',
+  './styles.css?v=2.7.2b',
+  './app.js?v=2.7.2b',
   './manifest.json',
   './icon.svg'
 ];

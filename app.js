@@ -1,6 +1,7 @@
-const APP_VERSION = 'v2.7.0-B';
+const APP_VERSION = 'v2.7.2-B';
 const KEY_API = 'td_api_key_v1';
 const KEY_THRESHOLD = 'pvp_threshold_v27';
+const KEY_HISTORY = 'pvp_history_t1_v272';
 const WATCHLIST = ['EUR/USD', 'GBP/USD', 'USD/JPY', 'USD/CLP', 'USD/BRL', 'USD/MXN', 'EUR/JPY', 'GBP/JPY'];
 const TF_SEC = { '1min': 60, '5min': 300, '15min': 900, '1h': 3600 };
 
@@ -8,14 +9,60 @@ let running = false;
 let alertsEnabled = true;
 let candles = [];
 let apiTimestamps = [];
+let seriesCache = new Map();
+let settledTargetKeys = new Set();
 let radarIndex = 0;
 let radarResults = [];
+let settlementHistory = [];
 let suggestedSwitchTarget = null;
 let suggestTick = 60;
 let pollTimer = null, radarTimer = null, clockTimer = null, toastTimer = null;
 let stats = { wins: 0, losses: 0, doji: 0 };
 let activeBet = null;
 let audioCtx = null;
+
+function loadHistory() {
+    try {
+        const raw = localStorage.getItem(KEY_HISTORY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed.slice(0, 10) : [];
+    } catch (e) { return []; }
+}
+function saveHistory(list) {
+    try { localStorage.setItem(KEY_HISTORY, JSON.stringify(list.slice(0, 10))); } catch (e) {}
+}
+function formatCloseTimeLocal(sec) {
+    try {
+        const d = new Date(sec * 1000);
+        return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+    } catch (e) { return '--:--'; }
+}
+function addHistoryEntry(entry) {
+    settlementHistory.unshift(entry);
+    if (settlementHistory.length > 10) settlementHistory = settlementHistory.slice(0, 10);
+    saveHistory(settlementHistory);
+    renderHistory();
+}
+function renderHistory() {
+    const el = document.getElementById('historyList');
+    const pill = document.getElementById('historyCountPill');
+    if (pill) pill.textContent = `${settlementHistory.length}/10`;
+    if (!el) return;
+    if (!settlementHistory.length) {
+        el.innerHTML = '<div class="brand-sub">Aún no hay velas t+1 liquidadas.</div>';
+        return;
+    }
+    el.innerHTML = settlementHistory.map(h => {
+        const lbl = h.outcome === 'win' ? 'ACIERTO' : (h.outcome === 'loss' ? 'FALLO' : 'DOJI');
+        return `<div class="history-item ${h.outcome}">
+            <div class="h-main">
+                <span class="h-pair">${h.pair} • ${h.tf} <span class="h-meta">(${h.closeTime})</span></span>
+                <span class="h-meta">Pred: <strong>${h.pred}</strong> (${h.confidence}%) → Real: <strong>${h.actual}</strong> • Cierre: ${h.closePrice}</span>
+            </div>
+            <span class="h-badge ${h.outcome}">${lbl}</span>
+        </div>`;
+    }).join('');
+}
 
 function loadThreshold() {
     try {
@@ -71,7 +118,7 @@ function showGameToast(text, kind = 'info') {
     el.className = `game-toast ${kind}`;
     el.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { el.hidden = true; }, 2800);
+    toastTimer = setTimeout(() => { el.hidden = true; }, 3200);
 }
 
 function getApiKey() {
@@ -84,6 +131,13 @@ function pruneApiWindow() {
     if (q) q.textContent = `${apiTimestamps.length}/8 req/min`;
 }
 function recordApiRequest() { apiTimestamps.push(Date.now()); pruneApiWindow(); }
+
+function parseTdDatetimeSec(dtStr) {
+    if (!dtStr) return null;
+    const iso = dtStr.includes('T') ? dtStr : dtStr.replace(' ', 'T') + 'Z';
+    const ms = Date.parse(iso);
+    return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
+}
 
 function isForexMarketOpen(pair) {
     const now = new Date();
@@ -128,7 +182,7 @@ function predictNextCandle(list) {
         intent: dir === 'VERDE' ? 'Continuidad alcista' : 'Presión bajista',
         regime: cLast === cPrev ? 'Tendencia' : 'Transición',
         quality: conf >= 70 ? 'Alta' : (conf >= 60 ? 'Media' : 'Baja'),
-        reason: `Vela previa ${cLast} con cuerpo ${Math.round(bodyRatio * 100)}%`
+        reason: `Vela t (${cLast}) con cuerpo ${Math.round(bodyRatio * 100)}%`
     };
 }
 
@@ -143,7 +197,7 @@ function updateWavePills(prev, pred, qualified) {
     const pRatio = Math.min(1, Math.abs(prev.close - prev.open) / Math.max(prev.high - prev.low, 1e-9));
     pills[0].style.height = `${16 + Math.round(pRatio * 34)}px`;
     pills[0].style.background = candleColor(prev) === 'VERDE' ? '#4ade80' : '#fb7185';
-    pills[1].style.height = `${18 + Math.round(Math.random() * 28)}px`;
+    pills[1].style.height = `22px`;
     pills[1].style.background = 'rgba(56,189,248,0.65)';
     const confRatio = Math.min(1, Math.max(0.15, (pred ? pred.confidence : 50) / 100));
     pills[2].style.height = `${16 + Math.round(confRatio * 34)}px`;
@@ -161,20 +215,31 @@ function updateOpportunityGate(pred, pair) {
     const qualified = pred && pred.confidence >= th && (pred.nextColor === 'VERDE' || pred.nextColor === 'ROJA');
     if (!banner || !mainEl || !subEl) return qualified;
 
+    if (activeBet && activeBet.pair === pair) {
+        const remSec = Math.max(0, Math.ceil((activeBet.closeTimeMs - Date.now()) / 1000));
+        const mm = String(Math.floor(remSec / 60)).padStart(2, '0');
+        const ss = String(remSec % 60).padStart(2, '0');
+        banner.className = 'gate-banner go';
+        mainEl.textContent = `Bloqueada t+1 en ${pair}: ${activeBet.pred} (${activeBet.confidence}%)`;
+        subEl.textContent = `Se compara al cierre real de la vela en ${mm}:${ss}`;
+        if (btnSwitch) btnSwitch.hidden = true;
+        return true;
+    }
+
     if (suggestedSwitchTarget && suggestedSwitchTarget.pair !== pair) {
         banner.className = 'gate-banner suggest';
-        mainEl.textContent = `⚡ Sugerencia: cambiar a ${suggestedSwitchTarget.pair} (${suggestedSwitchTarget.color} ${suggestedSwitchTarget.conf}%)`;
+        mainEl.textContent = `Sugerencia: cambiar a ${suggestedSwitchTarget.pair} (${suggestedSwitchTarget.color} ${suggestedSwitchTarget.conf}%)`;
         subEl.textContent = `Supera a ${pair} • Actualiza cada 1 min (umbral ≥ ${th}%)`;
-        if (btnSwitch) { btnSwitch.hidden = false; btnSwitch.textContent = 'Cambiar →'; }
+        if (btnSwitch) { btnSwitch.hidden = false; btnSwitch.textContent = 'Cambiar'; }
     } else if (qualified) {
         banner.className = 'gate-banner go';
-        mainEl.textContent = `✅ Oportunidad real en ${pair}: ${pred.nextColor} (${pred.confidence}%)`;
+        mainEl.textContent = `Oportunidad real en ${pair}: ${pred.nextColor} (${pred.confidence}%)`;
         subEl.textContent = `Cumple tu umbral ≥ ${th}% • ${pred.intent}`;
         if (btnSwitch) btnSwitch.hidden = true;
     } else {
         banner.className = 'gate-banner wait';
-        mainEl.textContent = `⏸️ Por el momento no hay activos con oportunidades reales (≥ ${th}%)`;
-        subEl.textContent = `${pair} en ${pred ? pred.confidence : 0}% • Revisando cada 1 min.`;
+        mainEl.textContent = `Sin oportunidades reales (≥ ${th}%) en ${pair}`;
+        subEl.textContent = `${pred ? pred.confidence : 0}% • Revisando cada 1 min.`;
         if (btnSwitch) btnSwitch.hidden = true;
     }
     return qualified;
@@ -191,7 +256,7 @@ function renderAll(pair, pred) {
 
     document.getElementById('livePairName').textContent = pair;
     document.getElementById('livePrice').textContent = formatPrice(pair, cur.close);
-    document.getElementById('liveClosedInfo').textContent = `Cierre previo: ${formatPrice(pair, prev.close)}`;
+    document.getElementById('liveClosedInfo').textContent = `Cierre t: ${formatPrice(pair, prev.close)}`;
     const open = isForexMarketOpen(pair);
     const pill = document.getElementById('marketStatusPill');
     pill.textContent = open ? 'MERCADO ABIERTO' : 'OTC / FUERA DE HORA';
@@ -205,17 +270,21 @@ function renderAll(pair, pred) {
     if (waveDeck) waveDeck.className = `wave-deck ${curCol === 'ROJA' ? 'bear' : 'bull'}`;
     const delta = cur.close - cur.open;
     document.getElementById('curDelta').textContent = `Δ: ${delta >= 0 ? '+' : ''}${formatPrice(pair, delta)}`;
-    document.getElementById('radarCenterStatus').textContent = curCol === 'VERDE' ? 'ONDA ↑' : (curCol === 'ROJA' ? 'ONDA ↓' : 'ACTIVO');
+    document.getElementById('radarCenterStatus').textContent = activeBet && activeBet.pair === pair ? `APOSTADO ${activeBet.pred}` : (curCol === 'VERDE' ? 'ONDA ↑' : (curCol === 'ROJA' ? 'ONDA ↓' : 'ACTIVO'));
 
+    const shownDir = (activeBet && activeBet.pair === pair) ? activeBet.pred : (qualified ? pred.nextColor : 'ESPERAR');
+    const shownConf = (activeBet && activeBet.pair === pair) ? activeBet.confidence : pred.confidence;
     const cardNext = document.getElementById('cardNext');
-    cardNext.className = `ribbon-node next ${qualified ? (pred.nextColor === 'VERDE' ? 'bull' : 'bear') : 'doji gated'}`;
-    document.getElementById('nextColor').textContent = qualified ? pred.nextColor : 'ESPERAR';
-    document.getElementById('nextIntent').textContent = qualified ? `${pred.confidence}%` : `${pred.confidence}% (<${th}%)`;
+    cardNext.className = `ribbon-node next ${(activeBet && activeBet.pair === pair) || qualified ? (shownDir === 'VERDE' ? 'bull' : 'bear') : 'doji gated'}`;
+    document.getElementById('nextColor').textContent = shownDir;
+    document.getElementById('nextIntent').textContent = (activeBet && activeBet.pair === pair) ? `Bloqueada ${shownConf}%` : (qualified ? `${shownConf}%` : `${shownConf}% (<${th}%)`);
 
-    updateWavePills(prev, pred, qualified);
+    updateWavePills(prev, pred, qualified || Boolean(activeBet));
     document.getElementById('regimeBadge').textContent = `Clima: ${pred.regime}`;
     document.getElementById('qualityBadge').textContent = qualified ? `Calidad: ${pred.quality}` : `Calidad: Baja (<${th}%)`;
-    document.getElementById('engineReason').textContent = qualified ? `💡 ${pred.reason}` : `⏸️ Sin señal ≥${th}% (${pred.reason}). Mejor esperar.`;
+    document.getElementById('engineReason').textContent = (activeBet && activeBet.pair === pair)
+        ? `Esperando cierre real de vela t+1 (${activeBet.pred}) para comparar.`
+        : (qualified ? `💡 ${pred.reason}` : `Sin señal ≥${th}% (${pred.reason}). Mejor esperar.`);
 
     drawCanvas();
 }
@@ -248,38 +317,111 @@ function drawCanvas() {
     document.getElementById('chartMeta').textContent = `${slice.length} velas`;
 }
 
-async function fetchSeries(pair, interval) {
+async function fetchSeries(pair, interval, force = false) {
     const key = getApiKey();
     if (!key) return null;
+    const cacheKey = `${pair}|${interval}`;
+    const cached = seriesCache.get(cacheKey);
+    if (!force && cached && (Date.now() - cached.ts) < 25000) {
+        return cached.values;
+    }
+    if (apiTimestamps.filter(t => Date.now() - t < 60000).length >= 7) {
+        return cached ? cached.values : null;
+    }
     recordApiRequest();
     const url = `https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(pair)}&interval=${encodeURIComponent(interval)}&outputsize=30&apikey=${encodeURIComponent(key)}`;
     const res = await fetch(url);
     const data = await res.json();
-    if (!data || data.status === 'error' || !Array.isArray(data.values)) return null;
-    return data.values.slice().reverse().map(v => ({
-        open: parseFloat(v.open), high: parseFloat(v.high), low: parseFloat(v.low), close: parseFloat(v.close)
+    if (!data || data.status === 'error' || !Array.isArray(data.values)) return cached ? cached.values : null;
+    const values = data.values.slice().reverse().map(v => ({
+        datetime: v.datetime,
+        openSec: parseTdDatetimeSec(v.datetime),
+        open: parseFloat(v.open),
+        high: parseFloat(v.high),
+        low: parseFloat(v.low),
+        close: parseFloat(v.close)
     }));
+    seriesCache.set(cacheKey, { ts: Date.now(), values });
+    return values;
 }
 
-async function pollCurrentPair() {
+function settleActiveBetIfClosed(series, tf) {
+    if (!activeBet || series.length < 2) return;
+    const tfSec = TF_SEC[tf] || 300;
+    const nowSec = Math.floor(Date.now() / 1000);
+    const settleKey = `${activeBet.pair}|${activeBet.tf}|${activeBet.targetOpenSec}`;
+    if (settledTargetKeys.has(settleKey)) {
+        activeBet = null;
+        return;
+    }
+
+    const targetCandle = series.find(c =>
+        c.openSec !== null &&
+        c.openSec === activeBet.targetOpenSec &&
+        (nowSec >= c.openSec + tfSec || Date.now() >= activeBet.closeTimeMs + 2000)
+    );
+
+    if (!targetCandle) return;
+
+    const actual = candleColor(targetCandle);
+    settledTargetKeys.add(settleKey);
+    let outcome = 'doji';
+    if (actual === 'DOJI') {
+        outcome = 'doji';
+        stats.doji += 1;
+        playArcadeSound('doji');
+        showGameToast(`Doji en cierre t+1 (${activeBet.pair})`, 'info');
+    } else if (actual === activeBet.pred) {
+        outcome = 'win';
+        stats.wins += 1;
+        playArcadeSound('win');
+        showGameToast(`Acierto t+1: ${actual} (${activeBet.pair})`, 'win');
+    } else {
+        outcome = 'loss';
+        stats.losses += 1;
+        playArcadeSound('loss');
+        showGameToast(`Fallo t+1: salió ${actual} vs ${activeBet.pred}`, 'loss');
+    }
+    addHistoryEntry({
+        pair: activeBet.pair,
+        tf: activeBet.tf,
+        pred: activeBet.pred,
+        confidence: activeBet.confidence,
+        actual,
+        outcome,
+        closePrice: formatPrice(activeBet.pair, targetCandle.close),
+        closeTime: formatCloseTimeLocal((targetCandle.openSec || activeBet.targetOpenSec) + tfSec)
+    });
+    updateStatsUI();
+    activeBet = null;
+}
+
+async function pollCurrentPair(force = false) {
     const pair = document.getElementById('pairSelect').value;
     const tf = document.getElementById('tfSelect').value;
-    const series = await fetchSeries(pair, tf);
+    const series = await fetchSeries(pair, tf, force);
     if (series && series.length >= 3) {
-        if (activeBet && activeBet.pair === pair && candles.length) {
-            const closed = series[series.length - 2];
-            const actual = candleColor(closed);
-            if (actual === 'DOJI') { stats.doji += 1; playArcadeSound('doji'); showGameToast('🤝 Doji en cierre', 'info'); }
-            else if (actual === activeBet.pred) { stats.wins += 1; playArcadeSound('win'); showGameToast('🎉 ¡Acierto!', 'win'); }
-            else { stats.losses += 1; playArcadeSound('loss'); showGameToast('😅 Fallo en cierre', 'loss'); }
-            updateStatsUI();
-            activeBet = null;
+        if (activeBet && activeBet.pair === pair && activeBet.tf === tf) {
+            settleActiveBetIfClosed(series, tf);
         }
         candles = series;
         const pred = predictNextCandle(candles);
         const th = loadThreshold();
-        if (running && !activeBet && pred.confidence >= th && (pred.nextColor === 'VERDE' || pred.nextColor === 'ROJA')) {
-            activeBet = { pair, pred: pred.nextColor };
+        const tfSec = TF_SEC[tf] || 300;
+        const lastCandle = candles[candles.length - 1];
+        const curOpenSec = lastCandle.openSec || (Math.floor(Date.now() / 1000) - (Math.floor(Date.now() / 1000) % tfSec));
+        const targetOpenSec = curOpenSec + tfSec;
+        const settleKey = `${pair}|${tf}|${targetOpenSec}`;
+
+        if (running && !activeBet && !settledTargetKeys.has(settleKey) && pred.confidence >= th && (pred.nextColor === 'VERDE' || pred.nextColor === 'ROJA')) {
+            activeBet = {
+                pair,
+                tf,
+                pred: pred.nextColor,
+                confidence: pred.confidence,
+                targetOpenSec,
+                closeTimeMs: (targetOpenSec + tfSec) * 1000
+            };
         }
         renderAll(pair, pred);
     }
@@ -297,7 +439,7 @@ async function scanWatchlistStep() {
     const pair = WATCHLIST[radarIndex % WATCHLIST.length];
     radarIndex += 1;
     const tf = document.getElementById('tfSelect').value;
-    const series = await fetchSeries(pair, tf);
+    const series = await fetchSeries(pair, tf, false);
     if (series && series.length >= 3) {
         const pred = predictNextCandle(series);
         const open = isForexMarketOpen(pair);
@@ -318,7 +460,7 @@ function renderRadar() {
     const qualified = radarResults.filter(r => r.conf >= th && (r.color === 'VERDE' || r.color === 'ROJA'));
     const top = qualified[0];
     document.getElementById('suggestionBadge').textContent = top ? `Top radar: ${top.pair} ${top.conf}%` : 'Top radar: --';
-    if (top && top.pair !== curPair) {
+    if (top && top.pair !== curPair && !activeBet) {
         suggestedSwitchTarget = { pair: top.pair, color: top.color, conf: top.conf };
     } else {
         suggestedSwitchTarget = null;
@@ -332,13 +474,12 @@ function renderRadar() {
 }
 
 function applySuggestedSwitch() {
-    if (!suggestedSwitchTarget) return;
+    if (!suggestedSwitchTarget || activeBet) return;
     const sel = document.getElementById('pairSelect');
     sel.value = suggestedSwitchTarget.pair;
-    activeBet = null;
     suggestedSwitchTarget = null;
-    showGameToast(`⚡ Cambiado a ${sel.value}`, 'info');
-    pollCurrentPair();
+    showGameToast(`Cambiado a ${sel.value}`, 'info');
+    pollCurrentPair(true);
 }
 
 function startClock() {
@@ -358,6 +499,10 @@ function startClock() {
         suggestTick = suggestTick <= 1 ? 60 : suggestTick - 1;
         document.getElementById('suggestCountdown').textContent = `${suggestTick}s`;
         pruneApiWindow();
+
+        if (activeBet && Date.now() >= activeBet.closeTimeMs + 1500) {
+            pollCurrentPair(true);
+        }
     }, 1000);
 }
 
@@ -370,16 +515,24 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('statusRing').className = 'pulse-ring ok';
         document.getElementById('connStatusText').textContent = 'Conectado';
     }
+    settlementHistory = loadHistory();
+    renderHistory();
+    document.getElementById('btnClearHistory')?.addEventListener('click', () => {
+        settlementHistory = [];
+        saveHistory(settlementHistory);
+        renderHistory();
+        showGameToast('Historial limpiado', 'info');
+    });
     syncThresholdUI(loadThreshold());
     document.getElementById('thresholdRange')?.addEventListener('input', (e) => {
         const v = syncThresholdUI(e.target.value);
-        showGameToast(`🎯 Umbral actualizado a ${v}%`, 'info');
+        showGameToast(`Umbral actualizado a ${v}%`, 'info');
         renderRadar();
     });
     document.querySelectorAll('.preset-btn').forEach(btn => {
         btn.addEventListener('click', () => {
             const v = syncThresholdUI(btn.dataset.th);
-            showGameToast(`🎯 Umbral actualizado a ${v}%`, 'info');
+            showGameToast(`Umbral actualizado a ${v}%`, 'info');
             renderRadar();
         });
     });
@@ -392,7 +545,7 @@ document.addEventListener('DOMContentLoaded', () => {
         document.getElementById('connBanner').className = 'conn-banner ok';
         document.getElementById('statusRing').className = 'pulse-ring ok';
         document.getElementById('connStatusText').textContent = 'Conectado';
-        pollCurrentPair();
+        pollCurrentPair(true);
         scanWatchlistStep();
     });
     document.getElementById('btnClearKey')?.addEventListener('click', () => {
@@ -405,9 +558,9 @@ document.addEventListener('DOMContentLoaded', () => {
         running = true;
         document.getElementById('btnStartAnalysis').disabled = true;
         document.getElementById('btnStopAnalysis').disabled = false;
-        pollCurrentPair();
+        pollCurrentPair(true);
         clearInterval(pollTimer);
-        pollTimer = setInterval(pollCurrentPair, 20000);
+        pollTimer = setInterval(() => pollCurrentPair(false), 30000);
     });
     document.getElementById('btnStopAnalysis')?.addEventListener('click', () => {
         running = false; activeBet = null;
@@ -417,12 +570,12 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     document.getElementById('btnAlertToggle')?.addEventListener('click', (e) => {
         alertsEnabled = !alertsEnabled;
-        e.target.textContent = alertsEnabled ? '🔊 Sonido: ON' : '🔇 Sonido: OFF';
+        e.target.textContent = alertsEnabled ? 'Sonido: ON' : 'Sonido: OFF';
         e.target.classList.toggle('on', alertsEnabled);
     });
     document.getElementById('btnTestArcade')?.addEventListener('click', () => {
         playArcadeSound('win');
-        showGameToast('🕹️ Sonido arcade OK', 'win');
+        showGameToast('Sonido arcade OK', 'win');
     });
     document.getElementById('btnScanNow')?.addEventListener('click', () => {
         suggestTick = 60;
@@ -430,11 +583,15 @@ document.addEventListener('DOMContentLoaded', () => {
     });
     document.getElementById('pairSelect')?.addEventListener('change', () => {
         activeBet = null;
-        pollCurrentPair();
+        pollCurrentPair(true);
+    });
+    document.getElementById('tfSelect')?.addEventListener('change', () => {
+        activeBet = null;
+        pollCurrentPair(true);
     });
     startClock();
     if (savedKey) {
-        pollCurrentPair();
+        pollCurrentPair(true);
         scanWatchlistStep();
     }
     radarTimer = setInterval(() => { suggestTick = 60; scanWatchlistStep(); }, 60000);
